@@ -1,4 +1,5 @@
 import type {
+  CrmSchemaContract,
   CrmTarget,
   FreshnessState,
   GateCheckResult,
@@ -7,6 +8,11 @@ import type {
   StagedLead,
   SuppressionEntry,
 } from "@/types/architer";
+import {
+  buildCrmSyncBundle,
+  DEFAULT_CRM_CONTRACTS,
+  parameterizeLeadForCrm,
+} from "./crm-builders";
 import { extractDomainFromEmail, normalizeDomain } from "./normalize";
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
@@ -130,7 +136,22 @@ export function evaluatePromotionGates(
     | "confidenceScore"
     | "status"
     | "lastVerifiedAt"
-  >,
+  > &
+    Partial<
+      Pick<
+        StagedLead,
+        | "firstName"
+        | "lastName"
+        | "fullName"
+        | "jobTitle"
+        | "companyName"
+        | "sourcePlatform"
+        | "aiContext"
+        | "signalReason"
+        | "fieldProvenance"
+        | "crmMappedFields"
+      >
+    >,
   rules: GovernanceRuleConfig,
   suppressionEntries: SuppressionEntry[],
   now: Date = new Date()
@@ -254,6 +275,36 @@ export function evaluatePromotionGates(
       : `Composite confidence ${confidenceScore}/100 is below ${rules.minConfidenceScore} minimum`,
   });
 
+  // 7. CRM Schema Contract
+  const contract =
+    rules.crmSchemaContract ?? DEFAULT_CRM_CONTRACTS[rules.targetCrm];
+  if (contract) {
+    const paramRes = parameterizeLeadForCrm(lead as StagedLead, contract);
+    const contractPassed =
+      paramRes.missingRequired.length === 0 &&
+      paramRes.invalidPicklists.length === 0;
+    const reasons: string[] = [];
+    if (paramRes.missingRequired.length > 0) {
+      reasons.push(
+        `Missing required CRM fields: ${paramRes.missingRequired.join(", ")}`
+      );
+    }
+    if (paramRes.invalidPicklists.length > 0) {
+      reasons.push(
+        `Invalid picklist values: ${paramRes.invalidPicklists.join("; ")}`
+      );
+    }
+    gateResults.push({
+      ruleKey: "crm_schema_contract",
+      label: `CRM Contract (${contract.crm.toUpperCase()})`,
+      passed: contractPassed,
+      severity: "blocker",
+      reason: contractPassed
+        ? `All required fields and picklists valid for ${contract.crm}`
+        : reasons.join(" | "),
+    });
+  }
+
   // Determine resulting LeadStatus
   let status: LeadStatus;
   if (suppressionMatch) {
@@ -277,32 +328,26 @@ export function evaluatePromotionGates(
 }
 
 /**
- * Builds a CRM-ready promotion payload mapped for HubSpot, Salesforce, or Attio.
+ * Builds a CRM-ready promotion payload mapped for HubSpot, Salesforce, Pipedrive, Attio, or Zoho
+ * by delegating to `buildCrmSyncBundle` while preserving legacy top-level object keys.
  */
 export function buildCrmPayload(
   lead: StagedLead,
-  targetCrm: CrmTarget
+  targetCrm: CrmTarget,
+  contract?: CrmSchemaContract
 ): Record<string, unknown> {
+  const effectiveContract =
+    contract && contract.crm === targetCrm
+      ? contract
+      : DEFAULT_CRM_CONTRACTS[targetCrm];
+  const bundle = buildCrmSyncBundle(lead, effectiveContract);
+  const step1Body = bundle.requests[0]?.body ?? {};
+
   if (targetCrm === "salesforce") {
     return {
       sobject: "Lead",
-      fields: {
-        Email: lead.email,
-        FirstName: lead.firstName,
-        LastName: lead.lastName,
-        Phone: lead.phone,
-        Title: lead.normalizedTitle ?? lead.jobTitle,
-        Company: lead.companyName,
-        Website: lead.companyDomain ? `https://${lead.companyDomain}` : null,
-        LeadSource: "Architer Staging DB",
-        Architer_Confidence__c: lead.confidenceScore,
-        Architer_Phone_Score__c: lead.phoneScore,
-        Architer_Seniority__c: lead.seniority,
-        Architer_Department__c: lead.department,
-        Architer_Freshness__c: lead.freshnessState,
-        Architer_Last_Verified__c: lead.lastVerifiedAt,
-        Description: lead.signalReason ?? null,
-      },
+      fields: bundle.mappedFields,
+      ...bundle,
     };
   }
 
@@ -310,49 +355,31 @@ export function buildCrmPayload(
     return {
       object: "people",
       matching_attribute: "email_addresses",
-      data: {
-        values: {
-          email_addresses: lead.email ? [{ email_address: lead.email }] : [],
-          name: [
-            {
-              first_name: lead.firstName,
-              last_name: lead.lastName,
-              full_name: lead.fullName,
-            },
-          ],
-          job_title: [{ value: lead.normalizedTitle ?? lead.jobTitle }],
-          phone_numbers: lead.phone ? [{ original_phone_number: lead.phone }] : [],
-          linkedin: lead.linkedinUrl ? [{ value: lead.linkedinUrl }] : [],
-          company_domain: lead.companyDomain ? [{ domain: lead.companyDomain }] : [],
-          architer_confidence_score: [{ value: lead.confidenceScore }],
-          architer_phone_score: [{ value: lead.phoneScore }],
-          architer_seniority: [{ option: lead.seniority }],
-          architer_signal: lead.signalReason ? [{ value: lead.signalReason }] : [],
-        },
-      },
+      ...step1Body,
+      ...bundle,
+    };
+  }
+
+  if (targetCrm === "pipedrive") {
+    return {
+      objectType: "persons",
+      person: step1Body,
+      ...bundle,
+    };
+  }
+
+  if (targetCrm === "zoho") {
+    return {
+      module: "Leads",
+      ...step1Body,
+      ...bundle,
     };
   }
 
   // Default: hubspot
   return {
     objectType: "contacts",
-    properties: {
-      email: lead.email,
-      firstname: lead.firstName,
-      lastname: lead.lastName,
-      phone: lead.phone,
-      jobtitle: lead.normalizedTitle ?? lead.jobTitle,
-      company: lead.companyName,
-      website: lead.companyDomain ? `https://${lead.companyDomain}` : null,
-      hs_linkedin_url: lead.linkedinUrl,
-      hs_lead_status: "OPEN",
-      architer_confidence_score: lead.confidenceScore,
-      architer_phone_score: lead.phoneScore,
-      architer_seniority: lead.seniority,
-      architer_department: lead.department,
-      architer_freshness_state: lead.freshnessState,
-      architer_last_verified_at: lead.lastVerifiedAt,
-      architer_signal_reason: lead.signalReason ?? null,
-    },
+    properties: bundle.mappedFields,
+    ...bundle,
   };
 }

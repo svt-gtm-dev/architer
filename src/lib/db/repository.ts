@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
 import type {
+  AiProspectingContext,
   AuditLogAction,
   AuditLogEntry,
+  CrmSchemaContract,
+  CrmSyncBundle,
   CrmTarget,
   EnrichmentAttempt,
   FieldProvenance,
@@ -17,6 +20,11 @@ import type {
   SuppressionMatchType,
   SuppressionReason,
 } from "@/types/architer";
+import {
+  buildCrmSyncBundle,
+  DEFAULT_CRM_CONTRACTS,
+  parameterizeLeadForCrm,
+} from "@/lib/governance/crm-builders";
 import { applyFieldUpdates } from "@/lib/governance/diff-engine";
 import {
   buildCrmPayload,
@@ -30,6 +38,7 @@ import {
   normalizeName,
   normalizeTitle,
 } from "@/lib/governance/normalize";
+import { adaptVendorPayload } from "@/lib/governance/source-adapters";
 import { createSeedState, type DemoStoreState } from "./seed-data";
 import { getStorageMode, getSupabaseServerClient, isSupabaseConfigured } from "./supabase";
 import {
@@ -233,7 +242,69 @@ export async function listLeads(filters?: {
   };
 }
 
-export async function getLeadDetail(id: string) {
+function resolveActiveContract(
+  rules: GovernanceRuleConfig,
+  overrideCrm?: CrmTarget
+): CrmSchemaContract {
+  const target = overrideCrm ?? rules.targetCrm;
+  if (rules.crmSchemaContract && rules.crmSchemaContract.crm === target) {
+    return rules.crmSchemaContract;
+  }
+  return DEFAULT_CRM_CONTRACTS[target] ?? DEFAULT_CRM_CONTRACTS.hubspot;
+}
+
+function mergeStringArrays(a?: string[], b?: string[]): string[] | undefined {
+  const merged = Array.from(new Set([...(a ?? []), ...(b ?? [])].filter(Boolean)));
+  return merged.length > 0 ? merged : undefined;
+}
+
+function mergeAiContext(
+  existing?: AiProspectingContext,
+  incoming?: AiProspectingContext,
+  platformOverride?: string | null
+): AiProspectingContext | undefined {
+  if (!existing && !incoming && !platformOverride) return undefined;
+  const buyingSignals = mergeStringArrays(
+    existing?.buyingSignals,
+    incoming?.buyingSignals
+  );
+  const painPoints = mergeStringArrays(existing?.painPoints, incoming?.painPoints);
+  const techStack = mergeStringArrays(existing?.techStack, incoming?.techStack);
+  const enigmaSignals =
+    existing?.enigmaSignals || incoming?.enigmaSignals
+      ? { ...(existing?.enigmaSignals ?? {}), ...(incoming?.enigmaSignals ?? {}) }
+      : undefined;
+  const rawExtraFields =
+    existing?.rawExtraFields || incoming?.rawExtraFields
+      ? { ...(existing?.rawExtraFields ?? {}), ...(incoming?.rawExtraFields ?? {}) }
+      : undefined;
+
+  const sourcePlatform =
+    platformOverride ?? incoming?.sourcePlatform ?? existing?.sourcePlatform;
+  const aiResearchSummary =
+    incoming?.aiResearchSummary ?? existing?.aiResearchSummary;
+  const aiIcebreaker = incoming?.aiIcebreaker ?? existing?.aiIcebreaker;
+  const intentScore = incoming?.intentScore ?? existing?.intentScore;
+  const recommendedAngle =
+    incoming?.recommendedAngle ?? existing?.recommendedAngle;
+
+  const merged: AiProspectingContext = {
+    ...(sourcePlatform ? { sourcePlatform } : {}),
+    ...(aiResearchSummary ? { aiResearchSummary } : {}),
+    ...(aiIcebreaker ? { aiIcebreaker } : {}),
+    ...(buyingSignals ? { buyingSignals } : {}),
+    ...(painPoints ? { painPoints } : {}),
+    ...(techStack ? { techStack } : {}),
+    ...(intentScore !== undefined ? { intentScore } : {}),
+    ...(recommendedAngle ? { recommendedAngle } : {}),
+    ...(enigmaSignals ? { enigmaSignals } : {}),
+    ...(rawExtraFields ? { rawExtraFields } : {}),
+  };
+
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+export async function getLeadDetail(id: string, previewCrm?: CrmTarget) {
   const { leads, auditLogs, feedback, rules } = await loadWorkspaceData();
   const lead = leads.find((l) => l.id === id);
   if (!lead) return null;
@@ -246,17 +317,23 @@ export async function getLeadDetail(id: string) {
     .filter((f) => f.leadId === id)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
+  const contract = resolveActiveContract(rules, previewCrm);
+  const crmBundle = buildCrmSyncBundle(lead, contract);
+
   return {
     lead,
     auditLogs: leadAuditLogs,
     feedback: leadFeedback,
     targetCrm: rules.targetCrm,
+    crmBundle,
   };
 }
 
 export async function ingestLeads(
-  input: IngestLeadInput | IngestPayload
+  input: IngestLeadInput | IngestPayload,
+  options?: { dryRun?: boolean; platformHint?: string }
 ): Promise<{
+  dryRun: boolean;
   results: IngestResult[];
   summary: {
     total: number;
@@ -267,18 +344,31 @@ export async function ingestLeads(
     overwritesBlocked: number;
   };
 }> {
+  const dryRun = Boolean(options?.dryRun);
   const nowIso = new Date().toISOString();
   const payloadItems: IngestLeadInput[] =
     "leads" in input && Array.isArray(input.leads)
       ? input.leads.map((item) => ({
           ...item,
           source: item.source || input.source || "webhook",
+          ...(options?.platformHint && !item.platform
+            ? { platform: options.platformHint }
+            : {}),
         }))
-      : [input as IngestLeadInput];
+      : [
+          {
+            ...(input as IngestLeadInput),
+            ...(options?.platformHint && !(input as IngestLeadInput).platform
+              ? { platform: options.platformHint }
+              : {}),
+          },
+        ];
 
-  const { workspaceId, leads, rules, suppressionEntries, auditLogs } =
+  const { workspaceId, leads: loadedLeads, rules, suppressionEntries, auditLogs } =
     await loadWorkspaceData();
-  const useSupabase = isSupabaseConfigured();
+  const leads = dryRun ? [...loadedLeads] : loadedLeads;
+  const useSupabase = !dryRun && isSupabaseConfigured();
+  const activeContract = resolveActiveContract(rules);
 
   const results: IngestResult[] = [];
   let created = 0;
@@ -287,8 +377,23 @@ export async function ingestLeads(
   let suppressed = 0;
   let overwritesBlocked = 0;
 
-  for (const item of payloadItems) {
+  for (const rawItem of payloadItems) {
+    const item: IngestLeadInput = rawItem.rawPayload
+      ? {
+          ...adaptVendorPayload(rawItem.rawPayload, rawItem.platform ?? options?.platformHint),
+          ...rawItem,
+          aiContext: mergeAiContext(
+            adaptVendorPayload(rawItem.rawPayload, rawItem.platform ?? options?.platformHint)
+              .aiContext,
+            rawItem.aiContext,
+            rawItem.platform ?? options?.platformHint
+          ),
+        }
+      : rawItem;
+
     const source = (item.source || "webhook").trim();
+    const incomingPlatform =
+      item.platform ?? item.aiContext?.sourcePlatform ?? null;
     const verifiedAt = item.verifiedAt || nowIso;
 
     const normalizedEmail = normalizeEmail(item.email);
@@ -388,11 +493,21 @@ export async function ingestLeads(
         (diffRes.blockedOverwrites.length === 0 &&
           Date.parse(verifiedAt) > Date.parse(existingLead.lastVerifiedAt));
 
+      const mergedAiContext = mergeAiContext(
+        existingLead.aiContext,
+        item.aiContext,
+        incomingPlatform
+      );
+      const nextSourcePlatform =
+        incomingPlatform ?? existingLead.sourcePlatform ?? null;
+
       const candidateLead: StagedLead = {
         ...existingLead,
         ...diffRes.updatedFields,
         fieldProvenance: diffRes.fieldProvenance,
         attempts: [...newAttempts, ...existingLead.attempts],
+        ...(nextSourcePlatform ? { sourcePlatform: nextSourcePlatform } : {}),
+        ...(mergedAiContext ? { aiContext: mergedAiContext } : {}),
         lastVerifiedAt: shouldUpdateVerifiedAt
           ? verifiedAt
           : existingLead.lastVerifiedAt,
@@ -409,6 +524,7 @@ export async function ingestLeads(
         rules,
         suppressionEntries
       );
+      const mapped = parameterizeLeadForCrm(candidateLead, activeContract);
 
       const finalLead: StagedLead = {
         ...candidateLead,
@@ -416,6 +532,7 @@ export async function ingestLeads(
         freshnessState: evalRes.freshnessState,
         confidenceScore: evalRes.confidenceScore,
         gateResults: evalRes.gateResults,
+        crmMappedFields: mapped.mappedFields,
       };
 
       leads[existingIdx] = finalLead;
@@ -504,7 +621,7 @@ export async function ingestLeads(
         await upsertLeadInSupabase(workspaceId, finalLead);
         await insertAttemptsInSupabase(workspaceId, newAttempts);
         await insertAuditLogsInSupabase(workspaceId, newAuditEntries);
-      } else {
+      } else if (!dryRun) {
         auditLogs.unshift(...newAuditEntries);
       }
 
@@ -568,6 +685,12 @@ export async function ingestLeads(
           linkedinUrl,
         });
 
+      const initialAiContext = mergeAiContext(
+        undefined,
+        item.aiContext,
+        incomingPlatform
+      );
+
       const draftLead: StagedLead = {
         id: leadId,
         firstName: finalFirst,
@@ -592,6 +715,8 @@ export async function ingestLeads(
         attempts: newAttempts,
         gateResults: [],
         ...(item.signalReason ? { signalReason: item.signalReason } : {}),
+        ...(incomingPlatform ? { sourcePlatform: incomingPlatform } : {}),
+        ...(initialAiContext ? { aiContext: initialAiContext } : {}),
         crmTarget: null,
         promotedAt: null,
         createdAt: nowIso,
@@ -599,12 +724,14 @@ export async function ingestLeads(
       };
 
       const evalRes = evaluatePromotionGates(draftLead, rules, suppressionEntries);
+      const mapped = parameterizeLeadForCrm(draftLead, activeContract);
       const finalLead: StagedLead = {
         ...draftLead,
         status: evalRes.status,
         freshnessState: evalRes.freshnessState,
         confidenceScore: evalRes.confidenceScore,
         gateResults: evalRes.gateResults,
+        crmMappedFields: mapped.mappedFields,
       };
 
       leads.unshift(finalLead);
@@ -657,7 +784,7 @@ export async function ingestLeads(
         await upsertLeadInSupabase(workspaceId, finalLead);
         await insertAttemptsInSupabase(workspaceId, newAttempts);
         await insertAuditLogsInSupabase(workspaceId, newAuditEntries);
-      } else {
+      } else if (!dryRun) {
         auditLogs.unshift(...newAuditEntries);
       }
 
@@ -678,6 +805,7 @@ export async function ingestLeads(
   }
 
   return {
+    dryRun,
     results,
     summary: {
       total: payloadItems.length,
@@ -700,6 +828,7 @@ export async function promoteLead(
       ok: true;
       lead: StagedLead;
       crmPayload: Record<string, unknown>;
+      crmBundle: CrmSyncBundle;
       targetCrm: CrmTarget;
       auditEntry: AuditLogEntry;
     }
@@ -713,7 +842,12 @@ export async function promoteLead(
 
   const existingLead = leads[idx];
   const targetCrm = requestedCrm ?? rules.targetCrm;
-  const evalRes = evaluatePromotionGates(existingLead, rules, suppressionEntries);
+  const effectiveContract = resolveActiveContract(rules, targetCrm);
+  const evalRes = evaluatePromotionGates(
+    existingLead,
+    { ...rules, targetCrm, crmSchemaContract: effectiveContract },
+    suppressionEntries
+  );
 
   const hasBlockerFailure = evalRes.gateResults.some(
     (g) => g.severity === "blocker" && !g.passed
@@ -744,19 +878,21 @@ export async function promoteLead(
   }
 
   const nowIso = new Date().toISOString();
+  const crmBundle = buildCrmSyncBundle(existingLead, effectiveContract);
   const promotedLead: StagedLead = {
     ...existingLead,
     status: "promoted",
     freshnessState: evalRes.freshnessState,
     confidenceScore: evalRes.confidenceScore,
     gateResults: evalRes.gateResults,
+    crmMappedFields: crmBundle.mappedFields,
     crmTarget: targetCrm,
     promotedAt: nowIso,
     updatedAt: nowIso,
   };
 
   leads[idx] = promotedLead;
-  const crmPayload = buildCrmPayload(promotedLead, targetCrm);
+  const crmPayload = buildCrmPayload(promotedLead, targetCrm, effectiveContract);
 
   const auditEntry = makeAuditEntry({
     leadId: promotedLead.id,
@@ -807,6 +943,7 @@ export async function promoteLead(
     ok: true,
     lead: promotedLead,
     crmPayload,
+    crmBundle,
     targetCrm,
     auditEntry,
   };
@@ -1142,6 +1279,43 @@ export async function getGovernanceRules() {
   return { rules };
 }
 
+export async function getCrmSchema() {
+  const { rules } = await loadWorkspaceData();
+  const contract = resolveActiveContract(rules);
+  const availableCrms: CrmTarget[] = [
+    "hubspot",
+    "salesforce",
+    "pipedrive",
+    "attio",
+    "zoho",
+  ];
+  return {
+    contract,
+    availableCrms,
+    defaults: DEFAULT_CRM_CONTRACTS,
+  };
+}
+
+export async function updateCrmSchema(
+  input: { presetCrm?: CrmTarget; contract?: CrmSchemaContract },
+  actor = "revops_admin"
+) {
+  const nextContract: CrmSchemaContract = input.contract
+    ? input.contract
+    : DEFAULT_CRM_CONTRACTS[input.presetCrm ?? "hubspot"];
+  const { rules, auditEntry } = await updateGovernanceRules(
+    {
+      targetCrm: nextContract.crm,
+      crmSchemaContract: nextContract,
+    },
+    actor
+  );
+  return {
+    contract: resolveActiveContract(rules),
+    auditEntry,
+  };
+}
+
 export async function updateGovernanceRules(
   patch: Partial<GovernanceRuleConfig>,
   actor = "revops_admin"
@@ -1150,9 +1324,18 @@ export async function updateGovernanceRules(
   const nowIso = new Date().toISOString();
 
   const before = { ...rules, fieldPolicies: { ...rules.fieldPolicies } };
+  const resolvedTargetCrm = patch.targetCrm ?? rules.targetCrm;
+  const resolvedContract =
+    patch.crmSchemaContract ??
+    (patch.targetCrm && rules.crmSchemaContract?.crm !== patch.targetCrm
+      ? DEFAULT_CRM_CONTRACTS[patch.targetCrm]
+      : rules.crmSchemaContract ?? DEFAULT_CRM_CONTRACTS[resolvedTargetCrm]);
+
   const nextRules: GovernanceRuleConfig = {
     ...rules,
     ...patch,
+    targetCrm: resolvedTargetCrm,
+    crmSchemaContract: resolvedContract,
     fieldPolicies: {
       ...rules.fieldPolicies,
       ...(patch.fieldPolicies ?? {}),
@@ -1203,6 +1386,9 @@ export async function updateGovernanceRules(
             require_normalized_title: Boolean(nextRules.requireNormalizedTitle),
             target_crm: nextRules.targetCrm,
             field_policies: nextRules.fieldPolicies,
+            crm_schema_contract:
+              nextRules.crmSchemaContract ??
+              DEFAULT_CRM_CONTRACTS[nextRules.targetCrm],
           },
           { onConflict: "workspace_id" }
         );

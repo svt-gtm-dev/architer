@@ -1,136 +1,136 @@
-# Architer
+# Architer v2
 
-**Lead Staging & Data Governance Database for GTM Engineers and SDRs — sitting upstream of HubSpot, Salesforce, and Attio.**
+**Plataforma de Data Governance AI-Native previa al CRM para GTM Engineers, RevOps y SDRs.**
 
-Architer keeps noisy enrichment waterfalls, unverified TAM lists, and "not now" contacts out of your CRM. Incoming leads from Clay, Apollo, Prospeo, LeadMagic, FullEnrich, or n8n are normalized, deduplicated, checked against suppression rules, diffed against field-level provenance locks, and evaluated by explicit promotion gates before they can enter downstream CRMs or AI SDR sequences.
-
----
-
-## Why Architer? (Market Validation)
-
-Architer's architecture is directly grounded in practitioner interviews and workflow audits with GTM Engineers, Clay Partners, RevOps leaders, and SDRs on LinkedIn. See [docs/linkedin-validation.md](docs/linkedin-validation.md) for the full breakdown of findings:
-
-- **Eliminate CRM enrichment & field sprawl** (Perry Nalevka, Andreas Wernicke): Vendor outputs map to canonical fields while source attribution stays isolated in `field_provenance`, instead of polluting HubSpot/Salesforce with `apollo_phone` or `clay_email_2`.
-- **Stop deleting "not now" lists due to CRM contact-tier pricing** (Shayan Ahmed, Shani Wolf): Stage raw, quarantined, and stale prospects in Postgres at database cost; promote only `crm_ready` contacts.
-- **Zero silent overwrites of human-verified data** (Juan Felipe Campos): Automated webhooks cannot clobber SDR-verified direct dials or titles protected by `locked_by_human`.
-- **Negative attempt memory stops repeat credit burn** (Andreas Wernicke, JMC Go-to-Market Systems): `enrichment_attempts` caches `not_found` provider lookups so re-runs log `skipped_cached` (`0` credits) instead of paying twice.
-- **Prevent customer & duplicate collisions in AI SDRs** (Fatima Z.): Canonical email uniqueness and a domain/email suppression firewall block active customers, competitors, opt-outs, and hard bounces upstream.
-- **Give SDRs verified, fresh dials with closed-loop feedback** (Nageshwar Pandey, Arthur Ivanysh): `v_sdr_ready_leads` surfaces confidence scores, freshness state, and 1-click SDR feedback (`dead_number`, `left_company`, `verified_direct_dial`).
+Architer actúa como capa de *staging*, normalización y control de calidad antes de **HubSpot**, **Salesforce**, **Pipedrive**, **Attio** y **Zoho CRM**. Evita la proliferación de propiedades basura en el CRM, protege los datos verificados por humanos (`lockedByHuman`), bloquea clientes/competidores/bounces en un firewall de supresión y separa el **esquema canónico del CRM** de la **inteligencia IA de prospección** (investigación, icebreakers y señales de compra), que se adjunta como Nota nativa oficial del CRM destino.
 
 ---
 
-## Core Capabilities
+## Capacidades principales
 
-1. **Normalization & Canonical Deduplication**
-   - Trims and lowercases `email_canonical` (`staged_leads_workspace_email_canonical_uidx`) and `company_domain` (`https://www.example.com/pricing` → `example.com`).
-   - Maps noisy job titles into structured `normalized_title`, `seniority` (`c_level | vp | director | manager | ic | unknown`), and `department` (`revenue_gtm | engineering | product | marketing | operations | finance | executive | other`).
-
-2. **Field Provenance & Human-Verified Locks**
-   - Tracks `source`, `confidence` (0–100), `verified_at`, `locked_by_human`, and `locked_by` per governed field (`email`, `phone`, `job_title`, `normalized_title`, `company_name`, `linkedin_url`).
-   - Enforces configurable per-field overwrite policies: `protect_human_verified`, `never_overwrite_blank`, `highest_confidence`, and `source_priority`. Blocked overwrites are preserved and recorded in `audit_logs`.
-
-3. **Negative Attempt Memory**
-   - `enrichment_attempts` logs every enrichment lookup (`provider`, `field_target`, `outcome`: `found | not_found | error | skipped_cached`, `credits_cost`, `attempted_at`) so workflows skip redundant paid calls after recent misses.
-
-4. **Promotion Gates & Suppression Firewall**
-   - Evaluates leads against workspace `governance_rules` (`require_verified_email`, `block_catch_all_emails`, `min_phone_score`, `min_confidence_score`, `require_normalized_title`, `max_freshness_days`, `block_suppressed_domains`).
-   - Leads passing all blocker gates become `crm_ready` for explicit outbox promotion (`crm_promotions`) to HubSpot, Salesforce, or Attio; failures route to `quarantined` with structured `gate_results` reasons.
-   - `suppression_entries` enforces per-workspace blocks on domains and emails (`existing_customer`, `opt_out`, `competitor`, `hard_bounce`).
-
-5. **Time-Decay Freshness**
-   - Evaluates `last_verified_at` against `aging_threshold_days` (default `45`) and `max_freshness_days` (default `90`) to classify leads as `fresh`, `aging`, or `stale`, automatically removing stale records from the SDR-ready queue until re-verified.
-
-6. **SDR Lead-Readiness Queue & 1-Click Feedback Loop**
-   - Dedicated `/sdr-queue` backed by `v_sdr_ready_leads` shows verified contacts with confidence scores, phone scores, freshness badges, and human-lock counts.
-   - 1-click SDR flags (`verified_direct_dial`, `dead_number`, `left_company`, `wrong_icp`, `existing_customer`) lock confirmed numbers, quarantine bad records, or suppress customer domains immediately.
-
-7. **Immutable Audit Ledger**
-   - Append-only `audit_logs` records every ingest, field update, `overwrite_blocked` event with structured before/after `diff`, gate evaluation, CRM promotion, suppression, rule change, and SDR flag (`UPDATE` and `DELETE` revoked from `authenticated` and `anon` in Postgres).
-
-For a deeper technical walkthrough, see [docs/architecture.md](docs/architecture.md).
+1. **Normalización, deduplicación canónica y linaje por campo**
+   - Normaliza `email_canonical`, `company_domain`, `normalized_title`, `seniority` y `department`.
+   - Protege campos verificados manualmente (`lockedByHuman`) mediante políticas por campo (`protect_human_verified`, `never_overwrite_blank`, `highest_confidence`, `source_priority`) y registra bloqueos en el ledger inmutable `audit_logs`.
+2. **Memoria negativa y frescura temporal**
+   - `enrichment_attempts` evita gastar créditos repetidos ante consultas `not_found` recientes (`skipped_cached`).
+   - Evalúa `last_verified_at` frente a umbrales configurables (`fresh`, `aging`, `stale`).
+3. **Gates de promoción y firewall de supresión**
+   - Evalúa reglas deterministas (`require_verified_email`, `block_catch_all_emails`, `min_phone_score`, `min_confidence_score`, `require_normalized_title`, `max_freshness_days`, `block_suppressed_domains`) antes de habilitar `crm_ready`.
+   - Bloquea `existing_customer`, `opt_out`, `competitor` y `hard_bounce` antes de cualquier sincronización o secuencia outbound.
+4. **Cero proliferación de propiedades CRM (Esquema estricto + Notas IA)**
+   - Solo los campos autorizados en `CrmSchemaContract` viajan como propiedades del Contact/Lead/Person.
+   - Todo el contexto IA (`AiProspectingContext`) se renderiza en una Nota oficial del CRM destino.
 
 ---
 
-## Local Development
+## 14 Conectores de Prospección
 
-Architer runs out-of-the-box in **demo mode** with seeded in-memory state when Supabase environment variables are not configured, or against a live **Supabase Postgres** database when configured.
+Architer normaliza webhooks y payloads de **14 plataformas** sin perder señales de compra, icebreakers, stack tecnológico ni investigación IA (almacenados en `staged_leads.ai_context` + `source_platform`):
+
+| Categoría | Conectores soportados (`platform` ID) | Contexto IA preservado |
+| --- | --- | --- |
+| **Enriquecimiento & Agentes IA** (`enrichment_ai`) | **Clay** (`clay`), **Enigma** (`enigma`), **Cargo** (`cargo`), **Persana AI** (`persana`) | `aiResearchSummary`, `aiIcebreaker`, `enigmaSignals` (KYB, volumen transaccional, crecimiento YoY), `buyingSignals`, `painPoints`, `techStack`, `recommendedAngle` |
+| **Bases de datos B2B** (`b2b_database`) | **Apollo.io** (`apollo`), **Lusha** (`lusha`) | `techStack`, `painPoints`, `intentScore`, `buyingSignals`, teléfonos directos verificados |
+| **Outbound IA y Multicanal** (`outbound_ai`) | **Lemlist** (`lemlist`), **Instantly** (`instantly`), **Smartlead** (`smartlead`), **Amplemarket** (`amplemarket`), **HeyReach** (`heyreach`) | `aiIcebreaker`, `aiResearchSummary`, `recommendedAngle`, `painPoints`, `buyingSignals`, contexto de campaña |
+| **Señales de compra** (`buying_signals`) | **Common Room** (`common_room`), **Trigify** (`trigify`), **RB2B** (`rb2b`) | `buyingSignals`, `intentScore`, `aiResearchSummary`, `aiIcebreaker`, interacciones sociales y visitas web |
+
+Cualquier clave adicional no mapeada se conserva en `aiContext.rawExtraFields` para incluirse opcionalmente en la Nota IA del CRM.
+
+---
+
+## Parametrización de Esquema CRM + Notas IA oficiales
+
+Cada promoción genera un `CrmSyncBundle` validado contra `GovernanceRuleConfig.crmSchemaContract` (`fieldMappings` + `noteConfig`) con las peticiones HTTP ordenadas (`requests[]`) para el CRM activo:
+
+| CRM | Objeto destino | API oficial de Nota IA | Formato | Mecanismo de vinculación |
+| --- | --- | --- | --- | --- |
+| **HubSpot** | `POST /crm/v3/objects/contacts` | `POST /crm/v3/objects/notes` | `html` | Asociación inline `HUBSPOT_DEFINED` con `associationTypeId: 202` |
+| **Salesforce** | `POST /services/data/v60.0/sobjects/Lead` | `ContentNote` + `ContentDocumentLink` | `html` (UTF-8 Base64) | `ContentDocumentLink` (`ContentDocumentId` → `LinkedEntityId`, `ShareType: "V"`) |
+| **Pipedrive** | `POST /v1/persons` | `POST /v1/notes` | `html` | Campo `person_id` en el payload de la nota |
+| **Attio** | `POST /v2/objects/people/records` | `POST /v2/notes` | `markdown` | `parent_object: "people"` y `parent_record_id` |
+| **Zoho CRM** | `POST /crm/v6/Leads/upsert` | `POST /crm/v6/Leads/{id}/Notes` | `text` | Ruta `/crm/v6/Leads/{id}/Notes` sobre el Lead creado |
+
+Consulta la especificación completa de payloads, headers y contratos en [docs/crm-notes-api.md](docs/crm-notes-api.md).
+
+---
+
+## CLI AI-Native (`bin/architer.mjs`)
+
+Architer incluye un CLI nativo (`bin/architer.mjs`, ejecutable vía `npx architer` o `node ./bin/architer.mjs`) compatible con **Claude Code**, **OpenAI Codex** y **Antigravity**. Soporta `--json` para salidas deterministas legibles por agentes y `--url <url>` para apuntar a entornos locales o desplegados.
 
 ```bash
-# 1. Install dependencies
+# Configurar instrucciones nativas para tu agente IA
+node ./bin/architer.mjs agent-setup --target claude-code   # Genera reglas para CLAUDE.md
+node ./bin/architer.mjs agent-setup --target codex         # Genera reglas para AGENTS.md
+node ./bin/architer.mjs agent-setup --target antigravity   # Genera skill SKILL.md
+
+# Inspección del workspace, conectores y contrato CRM
+node ./bin/architer.mjs status --json
+node ./bin/architer.mjs sources --json
+node ./bin/architer.mjs schema show --json
+node ./bin/architer.mjs schema set --crm salesforce --json
+
+# Operación sobre leads, ingesta dry-run, gates y promoción CRM
+node ./bin/architer.mjs leads list --status crm_ready --json
+node ./bin/architer.mjs leads get <leadId> --crm hubspot --json
+node ./bin/architer.mjs ingest --source clay --file ./payload.json --dry-run --json
+node ./bin/architer.mjs gates eval --json
+node ./bin/architer.mjs promote <leadId> --crm hubspot --dry-run --json
+```
+
+Variables de entorno del CLI:
+- `ARCHITER_API_URL`: URL base de la instancia (por defecto `http://localhost:3000`).
+- `ARCHITER_API_KEY` (o `ARCHITER_INGEST_API_KEY`): clave opcional enviada en el header `x-architer-key`.
+- `VERCEL_BYPASS_TOKEN`: token opcional para `x-vercel-protection-bypass`.
+
+Consulta la guía completa de comandos y flujos para agentes en [docs/cli-and-agents.md](docs/cli-and-agents.md).
+
+---
+
+## Estructura UI minimalista en español
+
+La interfaz web en Next.js se organiza en cuatro vistas principales:
+
+- `/` — **Resumen**: KPIs del pipeline de gobernanza, embudo por estado y modo de almacenamiento (`supabase` o `demo`).
+- `/leads` — **Leads**: tabla de staging y cuarentena con cajón de detalle, linaje por campo (`lockedByHuman`), `aiContext`, vista previa de `CrmSyncBundle` y promoción CRM.
+- `/conectores` — **Conectores y CLI**: catálogo interactivo de los 14 conectores de prospección, simulador de ingesta (`dry-run` / live) y generador de configuración para Claude Code, Codex y Antigravity.
+- `/gobernanza` — **Gobernanza y CRM**: parametrización del `CrmSchemaContract` (mapeo de campos, valores permitidos y opciones de Notas IA), reglas de gates, matriz de sobrescritura y firewall de supresión.
+
+---
+
+## Desarrollo local y Supabase
+
+Architer funciona de inmediato en **modo demo** con datos en memoria o conectado a **Supabase Postgres** con RLS habilitado.
+
+```bash
+# 1. Instalar dependencias
 npm install
 
-# 2. Run governance engine unit tests (Vitest)
+# 2. Ejecutar suite de pruebas (Vitest)
 npm test
 
-# 3. Start the local dev server (http://localhost:3000)
+# 3. Verificación de tipos, lint y build de producción
+npx tsc --noEmit
+npm run lint
+npm run build
+
+# 4. Iniciar servidor de desarrollo (http://localhost:3000)
 npm run dev
 ```
 
-Other helpful scripts:
+### Configuración con Supabase
 
-```bash
-npm run lint    # ESLint checks
-npm run build   # Production Next.js build
-```
-
-### App Routes
-- `/` — Overview & governance pipeline funnel
-- `/leads` — Staged leads & quarantine triage drawer (field provenance locks, attempt history, CRM promotion)
-- `/sdr-queue` — SDR Lead-Readiness Queue & 1-click feedback loop
-- `/governance` — Promotion gate rules, overwrite matrix & suppression firewall
-- `/ingest` — Live webhook ingest tester, CSV import & Clay/n8n/cURL snippets
-- `/audit` — Immutable audit log ledger
+1. Copia `.env.example` a `.env.local` y completa tus credenciales (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ARCHITER_INGEST_API_KEY`).
+2. Ejecuta las migraciones y el seed idempotente en tu proyecto Supabase:
+   - `supabase/migrations/0001_architer_schema.sql`
+   - `supabase/migrations/0002_ai_governance_crm_schema.sql`
+   - `supabase/seed.sql`
 
 ---
 
-## Supabase Setup
+## Documentación adicional
 
-1. Copy `.env.example` to `.env.local` and fill in your Supabase project credentials:
-
-   ```bash
-   cp .env.example .env.local
-   ```
-
-   Required variables in `.env.example`:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `ARCHITER_INGEST_API_KEY`
-
-2. Apply the schema migration and seed data in your Supabase SQL Editor (or via Supabase CLI):
-   - Schema & RLS policies: `supabase/migrations/0001_architer_schema.sql`
-   - Idempotent demo dataset: `supabase/seed.sql`
-
-3. Restart `npm run dev`. When `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) are present, Architer automatically switches from in-memory demo mode to `supabase` mode.
-
----
-
-## Webhook Ingest API (`POST /api/v1/ingest`)
-
-Accepts a single lead object or a batch `{ "source": "...", "leads": [...] }` in either camelCase or snake_case.
-
-```bash
-curl -X POST http://localhost:3000/api/v1/ingest \
-  -H "Content-Type: application/json" \
-  -H "x-architer-key: architer_dev_ingest_key_replace_me" \
-  -d '{
-    "firstName": "Aria",
-    "lastName": "Patel",
-    "email": "aria@vanta-prospect.io",
-    "emailStatus": "verified",
-    "phone": "+1-415-890-4421",
-    "phoneScore": 91,
-    "jobTitle": "VP OF REVENUE OPERATIONS",
-    "companyName": "Vanta Prospect",
-    "companyDomain": "https://www.vanta-prospect.io/pricing",
-    "confidenceScore": 92,
-    "source": "clay_waterfall"
-  }'
-```
-
-**Response highlights:**
-- `action`: `created` | `updated` | `deduped_noop` | `suppressed`
-- `fieldsUpdated`: list of canonical fields written
-- `overwritesBlocked`: array of `{ field, incomingSource, reason }` when human locks or overwrite policies reject a lower-priority/lower-confidence value
-- `lead`: full normalized `StagedLead` record with `gateResults`, `fieldProvenance`, and `status`
-- `auditEntries`: immutable audit entries created for the ingest event
+- [docs/crm-notes-api.md](docs/crm-notes-api.md) — Especificación oficial de APIs CRM, Notas IA y catálogo de conectores.
+- [docs/cli-and-agents.md](docs/cli-and-agents.md) — Integración del CLI con Claude Code, OpenAI Codex y Antigravity.
+- [docs/architecture.md](docs/architecture.md) — Arquitectura técnica del motor de gobernanza.
+- [docs/linkedin-validation.md](docs/linkedin-validation.md) — Validación de problemas reales con GTM Engineers, RevOps y SDRs.

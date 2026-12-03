@@ -1,18 +1,7 @@
 "use client";
 
 import React from "react";
-import {
-  AlertTriangle,
-  Ban,
-  CheckCircle2,
-  Clock,
-  HelpCircle,
-  Lock,
-  Rocket,
-  ShieldAlert,
-  Sparkles,
-  XCircle,
-} from "lucide-react";
+import { Lock } from "lucide-react";
 import type {
   CrmTarget,
   EmailStatus,
@@ -20,13 +9,13 @@ import type {
   LeadStatus,
 } from "@/types/architer";
 
-function formatDaysAgo(isoDate?: string): string | null {
+function formatDaysAgoEs(isoDate?: string): string | null {
   if (!isoDate) return null;
   const ts = Date.parse(isoDate);
   if (Number.isNaN(ts)) return null;
   const diffDays = Math.max(0, Math.floor((Date.now() - ts) / 86_400_000));
-  if (diffDays === 0) return "today";
-  return `${diffDays}d ago`;
+  if (diffDays === 0) return "hoy";
+  return `hace ${diffDays}d`;
 }
 
 export function LeadStatusBadge({
@@ -38,49 +27,48 @@ export function LeadStatusBadge({
 }) {
   const styles: Record<
     LeadStatus,
-    { label: string; classes: string; icon: React.ReactNode }
+    { label: string; dot: string; text: string }
   > = {
     crm_ready: {
-      label: "CRM Ready",
-      classes:
-        "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-      icon: <CheckCircle2 className="h-3 w-3 text-emerald-400" />,
+      label: "Listo CRM",
+      dot: "bg-emerald-400",
+      text: "text-emerald-300",
     },
     promoted: {
-      label: "Promoted",
-      classes: "border-indigo-500/35 bg-indigo-500/15 text-indigo-300",
-      icon: <Rocket className="h-3 w-3 text-indigo-400" />,
+      label: "Promovido",
+      dot: "bg-indigo-400",
+      text: "text-indigo-300",
     },
     quarantined: {
-      label: "Quarantined",
-      classes: "border-amber-500/35 bg-amber-500/10 text-amber-300",
-      icon: <ShieldAlert className="h-3 w-3 text-amber-400" />,
+      label: "Cuarentena",
+      dot: "bg-amber-400",
+      text: "text-amber-300",
     },
     stale: {
-      label: "Stale / Decay",
-      classes: "border-rose-500/30 bg-rose-500/10 text-rose-300",
-      icon: <Clock className="h-3 w-3 text-rose-400" />,
+      label: "Obsoleto",
+      dot: "bg-rose-400",
+      text: "text-rose-300",
     },
     suppressed: {
-      label: "Suppressed",
-      classes: "border-rose-500/40 bg-rose-950/50 text-rose-300",
-      icon: <Ban className="h-3 w-3 text-rose-400" />,
+      label: "Suprimido",
+      dot: "bg-rose-500",
+      text: "text-rose-300",
     },
     staged: {
-      label: "Staged",
-      classes: "border-slate-600/50 bg-slate-800/70 text-slate-300",
-      icon: <Sparkles className="h-3 w-3 text-slate-400" />,
+      label: "En Staging",
+      dot: "bg-slate-400",
+      text: "text-slate-300",
     },
   };
 
   const cfg = styles[status] ?? styles.staged;
-  const pad = size === "xs" ? "px-1.5 py-0.5 text-[11px]" : "px-2.5 py-0.5 text-xs";
+  const textSize = size === "xs" ? "text-[11px]" : "text-xs";
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border font-medium whitespace-nowrap ${pad} ${cfg.classes}`}
+      className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap ${textSize} ${cfg.text}`}
     >
-      {cfg.icon}
+      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dot}`} />
       <span>{cfg.label}</span>
     </span>
   );
@@ -95,38 +83,38 @@ export function EmailStatusBadge({
 }) {
   const styles: Record<
     EmailStatus,
-    { label: string; classes: string; icon: React.ReactNode }
+    { label: string; dot: string; text: string }
   > = {
     verified: {
-      label: "Verified",
-      classes: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-      icon: <CheckCircle2 className="h-3 w-3 text-emerald-400" />,
+      label: "Verificado",
+      dot: "bg-emerald-400",
+      text: "text-emerald-300",
     },
     catch_all: {
       label: "Catch-All",
-      classes: "border-amber-500/30 bg-amber-500/10 text-amber-300",
-      icon: <AlertTriangle className="h-3 w-3 text-amber-400" />,
+      dot: "bg-amber-400",
+      text: "text-amber-300",
     },
     invalid: {
-      label: "Invalid",
-      classes: "border-rose-500/35 bg-rose-500/10 text-rose-300",
-      icon: <XCircle className="h-3 w-3 text-rose-400" />,
+      label: "Inválido",
+      dot: "bg-rose-400",
+      text: "text-rose-300",
     },
     unverified: {
-      label: "Unverified",
-      classes: "border-slate-600/50 bg-slate-800/70 text-slate-300",
-      icon: <HelpCircle className="h-3 w-3 text-slate-400" />,
+      label: "Sin verificar",
+      dot: "bg-slate-500",
+      text: "text-slate-400",
     },
   };
 
   const cfg = styles[status] ?? styles.unverified;
-  const pad = size === "xs" ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-0.5 text-xs";
+  const textSize = size === "xs" ? "text-[11px]" : "text-xs";
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-md border font-medium whitespace-nowrap ${pad} ${cfg.classes}`}
+      className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap ${textSize} ${cfg.text}`}
     >
-      {cfg.icon}
+      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dot}`} />
       <span>{cfg.label}</span>
     </span>
   );
@@ -141,40 +129,40 @@ export function FreshnessBadge({
   lastVerifiedAt?: string;
   size?: "xs" | "sm";
 }) {
-  const rel = formatDaysAgo(lastVerifiedAt);
+  const rel = formatDaysAgoEs(lastVerifiedAt);
   const styles: Record<
     FreshnessState,
-    { label: string; classes: string; dot: string }
+    { label: string; dot: string; text: string }
   > = {
     fresh: {
-      label: "Fresh",
-      classes: "border-emerald-500/25 bg-emerald-500/10 text-emerald-300",
+      label: "Fresco",
       dot: "bg-emerald-400",
+      text: "text-emerald-300",
     },
     aging: {
-      label: "Aging",
-      classes: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+      label: "Envejeciendo",
       dot: "bg-amber-400",
+      text: "text-amber-300",
     },
     stale: {
-      label: "Stale",
-      classes: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+      label: "Vencido",
       dot: "bg-rose-400",
+      text: "text-rose-300",
     },
   };
 
   const cfg = styles[state] ?? styles.fresh;
-  const pad = size === "xs" ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-0.5 text-xs";
+  const textSize = size === "xs" ? "text-[11px]" : "text-xs";
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border font-medium whitespace-nowrap ${pad} ${cfg.classes}`}
-      title={lastVerifiedAt ? `Last verified: ${lastVerifiedAt}` : undefined}
+      className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap ${textSize} ${cfg.text}`}
+      title={lastVerifiedAt ? `Última verificación: ${lastVerifiedAt}` : undefined}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dot}`} />
       <span>{cfg.label}</span>
       {rel ? (
-        <span className="font-mono text-[10px] opacity-80">{rel}</span>
+        <span className="font-mono text-[10px] text-slate-500">{rel}</span>
       ) : null}
     </span>
   );
@@ -206,8 +194,8 @@ export function PhoneScoreMeter({
         : "text-rose-300";
 
   return (
-    <div className={`flex items-center gap-2 ${compact ? "w-24" : "w-32"}`}>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#1F2633]">
+    <div className={`flex items-center gap-2 ${compact ? "w-20" : "w-28"}`}>
+      <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#1C212E]">
         <div
           className={`h-full rounded-full transition-all duration-300 ${barColor}`}
           style={{ width: `${clamped}%` }}
@@ -215,11 +203,14 @@ export function PhoneScoreMeter({
       </div>
       {showLabel ? (
         <span
-          className={`inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums ${textColor}`}
+          className={`inline-flex items-center gap-1 font-mono text-xs font-medium tabular-nums ${textColor}`}
         >
           {clamped}
           {locked ? (
-            <Lock className="h-3 w-3 text-indigo-400" aria-label="Human locked" />
+            <Lock
+              className="h-3 w-3 text-[#6366F1]"
+              aria-label="Bloqueado por humano"
+            />
           ) : null}
         </span>
       ) : null}
@@ -239,13 +230,13 @@ export function ConfidenceBar({
   const clamped = Math.max(0, Math.min(100, Math.round(score)));
   const barColor =
     clamped >= 75
-      ? "bg-indigo-500"
+      ? "bg-[#6366F1]"
       : clamped >= 50
         ? "bg-amber-500"
         : "bg-rose-500";
   const textColor =
     clamped >= 75
-      ? "text-slate-100"
+      ? "text-slate-200"
       : clamped >= 50
         ? "text-amber-300"
         : "text-rose-300";
@@ -255,13 +246,13 @@ export function ConfidenceBar({
       {label ? (
         <div className="flex items-center justify-between text-[11px] text-slate-400">
           <span>{label}</span>
-          <span className={`font-mono font-semibold tabular-nums ${textColor}`}>
+          <span className={`font-mono font-medium tabular-nums ${textColor}`}>
             {clamped}%
           </span>
         </div>
       ) : null}
       <div className="flex items-center gap-2">
-        <div className="h-1.5 w-20 flex-1 overflow-hidden rounded-full bg-[#1F2633]">
+        <div className="h-1 w-16 flex-1 overflow-hidden rounded-full bg-[#1C212E]">
           <div
             className={`h-full rounded-full transition-all duration-300 ${barColor}`}
             style={{ width: `${clamped}%` }}
@@ -277,28 +268,65 @@ export function ConfidenceBar({
   );
 }
 
+export const CRM_LABELS: Record<CrmTarget, { label: string; dot: string; text: string }> = {
+  hubspot: {
+    label: "HubSpot",
+    dot: "bg-orange-400",
+    text: "text-orange-300",
+  },
+  salesforce: {
+    label: "Salesforce",
+    dot: "bg-sky-400",
+    text: "text-sky-300",
+  },
+  pipedrive: {
+    label: "Pipedrive",
+    dot: "bg-emerald-400",
+    text: "text-emerald-300",
+  },
+  attio: {
+    label: "Attio",
+    dot: "bg-indigo-400",
+    text: "text-indigo-300",
+  },
+  zoho: {
+    label: "Zoho",
+    dot: "bg-rose-400",
+    text: "text-rose-300",
+  },
+};
+
 export function CrmTargetBadge({ target }: { target: CrmTarget }) {
-  const map: Record<CrmTarget, { label: string; accent: string }> = {
-    hubspot: {
-      label: "HubSpot",
-      accent: "border-orange-500/30 bg-orange-500/10 text-orange-300",
-    },
-    salesforce: {
-      label: "Salesforce",
-      accent: "border-sky-500/30 bg-sky-500/10 text-sky-300",
-    },
-    attio: {
-      label: "Attio",
-      accent: "border-indigo-500/35 bg-indigo-500/10 text-indigo-300",
-    },
-  };
-  const cfg = map[target] ?? map.hubspot;
+  const cfg = CRM_LABELS[target] ?? CRM_LABELS.hubspot;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${cfg.accent}`}
+      className={`inline-flex items-center gap-1.5 font-mono text-xs font-medium whitespace-nowrap ${cfg.text}`}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current opacity-80" />
-      {cfg.label}
+      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+      <span>{cfg.label}</span>
     </span>
   );
+}
+
+const PLATFORM_NAMES: Record<string, string> = {
+  clay: "Clay",
+  enigma: "Enigma",
+  cargo: "Cargo",
+  persana: "Persana AI",
+  apollo: "Apollo",
+  lusha: "Lusha",
+  lemlist: "Lemlist",
+  instantly: "Instantly",
+  smartlead: "Smartlead",
+  amplemarket: "Amplemarket",
+  heyreach: "HeyReach",
+  common_room: "Common Room",
+  trigify: "Trigify",
+  rb2b: "RB2B",
+};
+
+export function formatPlatformLabel(platform?: string | null): string {
+  if (!platform) return "Webhook";
+  const key = platform.toLowerCase();
+  return PLATFORM_NAMES[key] ?? platform;
 }

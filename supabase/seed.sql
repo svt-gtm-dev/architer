@@ -1,6 +1,6 @@
 -- Architer GTM Lead Staging & Governance DB Seed Data
 -- File: supabase/seed.sql
--- Idempotent seed matching 0001_architer_schema.sql
+-- Idempotent seed matching 0001_architer_schema.sql + 0002_ai_governance_crm_schema.sql
 
 begin;
 
@@ -126,6 +126,8 @@ insert into public.staged_leads (
   last_verified_at,
   gate_results,
   signal_reason,
+  source_platform,
+  ai_context,
   crm_target,
   promoted_at
 )
@@ -161,6 +163,28 @@ values
       {"ruleKey":"suppression_check","label":"Suppression Guard","passed":true,"severity":"blocker","reason":"No customer or opt-out match"}
     ]'::jsonb,
     'Hiring 2 Senior GTM Engineers (Greenhouse signal)',
+    'clay',
+    '{
+      "sourcePlatform": "clay",
+      "aiResearchSummary": "Lattice está escalando su equipo de ingeniería GTM con dos vacantes activas para automatizar enriquecimiento en cascada y gobernanza antes de sincronizar con HubSpot.",
+      "aiIcebreaker": "Vi en Greenhouse que están sumando 2 Senior GTM Engineers en Lattice; justo ahí suele aparecer la fricción entre waterfalls de Clay y campos verificados por SDRs.",
+      "buyingSignals": [
+        "2 vacantes activas de Senior GTM Engineer en Greenhouse",
+        "Expansión de automatizaciones RevOps sobre HubSpot Enterprise",
+        "Incremento de tráfico en flujos de inbound scoring"
+      ],
+      "painPoints": [
+        "Sobrescritura de teléfonos directos verificados por SDRs",
+        "Falta de memoria negativa para evitar re-consultar proveedores sin cobertura"
+      ],
+      "techStack": ["HubSpot", "Clay", "Snowflake", "LeadMagic", "Gong"],
+      "intentScore": 94,
+      "recommendedAngle": "Protección de campos bloqueados por humanos y staging previo antes de crear contactos en HubSpot.",
+      "enigmaSignals": {
+        "estimated_headcount_growth_yoy": 18,
+        "gtm_open_roles": 4
+      }
+    }'::jsonb,
     null,
     null
   ),
@@ -195,6 +219,24 @@ values
       {"ruleKey":"suppression_check","label":"Suppression Guard","passed":true,"severity":"blocker","reason":"Clean domain"}
     ]'::jsonb,
     'Series B announced ($28M) + Clay job mention',
+    'common_room',
+    '{
+      "sourcePlatform": "common_room",
+      "aiResearchSummary": "Tras cerrar su Serie B de $28M, StackWarden centraliza señales de producto y comunidad en Common Room para alimentar su máquina outbound dirigida a líderes de ingeniería.",
+      "aiIcebreaker": "Felicidades por la Serie B de $28M en StackWarden; notamos cómo están conectando señales de comunidad con flujos outbound técnicos.",
+      "buyingSignals": [
+        "Ronda Serie B reciente de $28M",
+        "Actividad de miembros del equipo en repositorios GitHub y comunidad RevOps",
+        "Mención explícita de Clay en descripción de vacante de Growth"
+      ],
+      "painPoints": [
+        "Ruido de cuentas con señales PLG que aún no cumplen umbrales de confianza",
+        "Normalización inconsistente de títulos técnicos hacia buyer personas"
+      ],
+      "techStack": ["Common Room", "HubSpot", "FullEnrich", "Segment", "PostHog"],
+      "intentScore": 89,
+      "recommendedAngle": "Convertir señales de comunidad y producto en registros gobernados con contexto IA adjunto en notas del CRM."
+    }'::jsonb,
     null,
     null
   ),
@@ -229,6 +271,24 @@ values
       {"ruleKey":"suppression_check","label":"Suppression Guard","passed":true,"severity":"blocker","reason":"Clean domain"}
     ]'::jsonb,
     'Replaced VP Sales; evaluating outbound stack',
+    'lemlist',
+    '{
+      "sourcePlatform": "lemlist",
+      "aiResearchSummary": "QuorumCloud renovó liderazgo comercial y evalúa consolidar secuencias multicanal en lemlist sin contaminar su instancia principal de HubSpot con datos no verificados.",
+      "aiIcebreaker": "Priya, con la transición de liderazgo en ventas en QuorumCloud, normalmente el mayor reto es escalar secuencias en lemlist sin ensuciar el CRM.",
+      "buyingSignals": [
+        "Cambio reciente en dirección de ventas (nuevo VP Sales)",
+        "Evaluación activa de stack outbound multicanal",
+        "Teléfono móvil directo confirmado en llamada en vivo por SDR"
+      ],
+      "painPoints": [
+        "Sincronizaciones automáticas de Apollo pisando móviles verificados por SDRs",
+        "Falta de trazabilidad sobre qué proveedor aportó cada dato en el CRM"
+      ],
+      "techStack": ["HubSpot", "lemlist", "Prospeo", "Gong"],
+      "intentScore": 97,
+      "recommendedAngle": "Auditar linaje campo por campo y blindar móviles confirmados por SDRs antes de sincronizar campañas outbound."
+    }'::jsonb,
     'hubspot',
     now() - interval '3 days'
   ),
@@ -263,6 +323,30 @@ values
       {"ruleKey":"suppression_check","label":"Suppression Guard","passed":true,"severity":"blocker","reason":"Clean domain"}
     ]'::jsonb,
     'Expanded EMEA SDR pod (+12 seats)',
+    'enigma',
+    '{
+      "sourcePlatform": "enigma",
+      "aiResearchSummary": "NordicFin amplió su equipo SDR en EMEA (+12 plazas) y muestra fuerte tracción transaccional según señales comerciales y de volumen operativo detectadas por Enigma.",
+      "aiIcebreaker": "Henrik, con la expansión de 12 nuevos SDRs en EMEA y el crecimiento operativo de NordicFin, mantener la frescura de datos en Salesforce es crítico.",
+      "buyingSignals": [
+        "Expansión de pod SDR en EMEA (+12 asientos)",
+        "Crecimiento interanual sostenido en volumen comercial reportado por Enigma",
+        "Apertura de nuevas entidades operativas en países nórdicos"
+      ],
+      "painPoints": [
+        "Decaimiento temporal de registros promovidos a Salesforce tras 45 días",
+        "Falta de contexto financiero y operativo en las notas del Lead en Salesforce"
+      ],
+      "techStack": ["Salesforce", "Enigma", "Outreach", "Snowflake"],
+      "intentScore": 82,
+      "recommendedAngle": "Inyectar señales de crecimiento de Enigma en ContentNote de Salesforce y programar re-verificación antes del umbral de 90 días.",
+      "enigmaSignals": {
+        "monthly_card_volume_usd": 4200000,
+        "yoy_revenue_growth_pct": 34,
+        "operating_locations": 7,
+        "kyb_verification_tier": "tier_1_verified"
+      }
+    }'::jsonb,
     'salesforce',
     now() - interval '49 days'
   ),
@@ -295,6 +379,27 @@ values
       {"ruleKey":"min_confidence","label":"Confidence >= 75","passed":false,"severity":"blocker","reason":"Composite score 58/100 < 75"}
     ]'::jsonb,
     'Visited pricing page 3x in 48h',
+    'common_room',
+    '{
+      "sourcePlatform": "common_room",
+      "aiResearchSummary": "VervePay registró 3 visitas de alta intención en la página de precios en 48 horas, pero el dominio usa catch-all y el teléfono capturado corresponde a un conmutador.",
+      "aiIcebreaker": "Camila, vimos interés reciente de VervePay en automatizar sistemas GTM; estamos validando canales directos antes de enviar documentación técnica.",
+      "buyingSignals": [
+        "3 visitas a página de precios en últimas 48 horas",
+        "Evaluación activa de arquitectura RevOps en fintech de pagos"
+      ],
+      "painPoints": [
+        "Dominio catch-all impide confirmar entregabilidad SMTP estándar",
+        "Línea telefónica actual es centralita general (score 38/100)"
+      ],
+      "techStack": ["Common Room", "HubSpot", "Findymail", "Stripe"],
+      "intentScore": 76,
+      "recommendedAngle": "Retener en cuarentena sin gastar asientos CRM hasta obtener verificación secundaria o móvil directo.",
+      "enigmaSignals": {
+        "merchant_segment": "B2B Payments",
+        "yoy_revenue_growth_pct": 27
+      }
+    }'::jsonb,
     null,
     null
   ),
@@ -326,6 +431,23 @@ values
       {"ruleKey":"normalized_title","label":"Normalized Title Required","passed":false,"severity":"blocker","reason":"Raw title failed seniority/department normalization"}
     ]'::jsonb,
     'Imported from LinkedIn event attendee scrape',
+    'trigify',
+    '{
+      "sourcePlatform": "trigify",
+      "aiResearchSummary": "Lead capturado vía Trigify por interacción social en evento logístico de LinkedIn; requiere normalización de cargo creativo y reemplazo de teléfono desconectado.",
+      "aiIcebreaker": "Trevor, vi tu participación en el hilo sobre automatización comercial en logística; ¿cómo están estandarizando sus listas de eventos?",
+      "buyingSignals": [
+        "Interacción en evento B2B de logística capturada por Trigify",
+        "Email corporativo verificado y activo"
+      ],
+      "painPoints": [
+        "Cargo no estándar en LinkedIn bloquea enrutamiento por seniority",
+        "Número telefónico marcado como dead_number por SDR"
+      ],
+      "techStack": ["Trigify", "Pipedrive", "LinkedIn Sales Navigator"],
+      "intentScore": 61,
+      "recommendedAngle": "Normalizar cargo mediante reglas IA y re-enriquecer teléfono directo antes de habilitar secuencia de llamadas."
+    }'::jsonb,
     null,
     null
   ),
@@ -356,6 +478,23 @@ values
       {"ruleKey":"min_confidence","label":"Confidence >= 75","passed":false,"severity":"blocker","reason":"Time-decayed confidence 49/100"}
     ]'::jsonb,
     'Held in Architer staging as Not-Now list (saved HubSpot contact slot)',
+    'apollo',
+    '{
+      "sourcePlatform": "apollo",
+      "aiResearchSummary": "Contacto importado desde Apollo hace 118 días; permanece retenido en staging sin consumir cupo de contactos en HubSpot tras alerta SDR de posible cambio de rol.",
+      "aiIcebreaker": "Hannah, seguimos el crecimiento comercial de BeaconBio; queríamos confirmar quién lidera ahora operaciones comerciales tras tu transición.",
+      "buyingSignals": [
+        "Cuenta objetivo en biotecnología comercial",
+        "Retención preventiva en staging ahorró costo de asiento en HubSpot"
+      ],
+      "painPoints": [
+        "Datos vencidos (>90 días TTL) con posible salida de la empresa",
+        "Decaimiento de confianza compuesta a 49/100"
+      ],
+      "techStack": ["Apollo", "HubSpot", "Veeva"],
+      "intentScore": 45,
+      "recommendedAngle": "Ejecutar re-verificación de empleo en LinkedIn antes de reactivar o promover al CRM."
+    }'::jsonb,
     null,
     null
   ),
@@ -385,6 +524,22 @@ values
       {"ruleKey":"suppression_check","label":"Suppression Guard","passed":false,"severity":"blocker","reason":"Blocked: domain linearops.io matched existing_customer suppression entry"}
     ]'::jsonb,
     'Clay webhook ingested from G2 intent feed; blocked before AI SDR sequence',
+    'clay',
+    '{
+      "sourcePlatform": "clay",
+      "aiResearchSummary": "Webhook de Clay originado por intención en G2, bloqueado automáticamente por la guarda de supresión al coincidir el dominio linearops.io con un cliente activo.",
+      "aiIcebreaker": "No contactar vía outbound frío: cuenta activa en cartera de clientes (redirigir señal de G2 a Customer Success).",
+      "buyingSignals": [
+        "Señal de comparación en categoría G2 capturada vía Clay",
+        "Colisión detectada contra lista de clientes activos en HubSpot"
+      ],
+      "painPoints": [
+        "Riesgo de contactar en frío a clientes existentes desde secuencias AI SDR"
+      ],
+      "techStack": ["Clay", "HubSpot", "G2"],
+      "intentScore": 91,
+      "recommendedAngle": "Bloquear promoción outbound y derivar alerta de expansión al Account Manager."
+    }'::jsonb,
     null,
     null
   ),
@@ -414,6 +569,21 @@ values
       {"ruleKey":"suppression_check","label":"Suppression Guard","passed":false,"severity":"blocker","reason":"Blocked: email matched opt_out suppression list"}
     ]'::jsonb,
     'Re-submitted via webinar import; deduplicated and suppressed',
+    'instantly',
+    '{
+      "sourcePlatform": "instantly",
+      "aiResearchSummary": "Registro reingresado desde lista de webinar e Instantly, deduplicado y bloqueado automáticamente por registro previo de opt-out en secuencias.",
+      "aiIcebreaker": "No contactar: baja voluntaria registrada previamente en campaña outbound.",
+      "buyingSignals": [
+        "Reingreso por importación de webinar de demanda"
+      ],
+      "painPoints": [
+        "Riesgo de incumplimiento por re-enrolamiento tras opt-out en Instantly/Smartlead"
+      ],
+      "techStack": ["Instantly", "Smartlead", "Attio"],
+      "intentScore": 40,
+      "recommendedAngle": "Mantener en estado suppressed y auditar bloqueo para cumplimiento."
+    }'::jsonb,
     null,
     null
   ),
@@ -444,10 +614,257 @@ values
       {"ruleKey":"min_phone_score","label":"Phone Score >= 60","passed":false,"severity":"blocker","reason":"Direct dial lookup pending"}
     ]'::jsonb,
     'Technographic signal: added Snowflake + dbt',
+    'apollo',
+    '{
+      "sourcePlatform": "apollo",
+      "aiResearchSummary": "KinetixData incorporó Snowflake y dbt recientemente en su stack analítico en Alemania; el lead permanece en staging mientras finaliza la verificación de email y teléfono.",
+      "aiIcebreaker": "Sofia, vimos que KinetixData acaba de sumar Snowflake y dbt; ¿cómo gobiernan hoy la calidad de datos antes de activar pipelines?",
+      "buyingSignals": [
+        "Adopción tecnográfica reciente de Snowflake y dbt",
+        "Cargo VP Data & Analytics alineado con ICP de gobernanza de datos"
+      ],
+      "painPoints": [
+        "Email aún sin verificación SMTP definitiva",
+        "Límite de tasa 429 en búsqueda de móvil alemán vía Kaspr"
+      ],
+      "techStack": ["Apollo", "Snowflake", "dbt", "Kaspr", "Attio"],
+      "intentScore": 74,
+      "recommendedAngle": "Completar verificación de email europeo y teléfono en cascada antes de promover a Attio."
+    }'::jsonb,
     null,
     null
   )
 on conflict do nothing;
+
+-- Idempotent enrichment update for already-seeded live databases
+with enrichment_seed (id, source_platform, ai_context) as (
+  values
+    (
+      '44444444-4444-4444-8444-444444444401'::uuid,
+      'clay',
+      '{
+        "sourcePlatform": "clay",
+        "aiResearchSummary": "Lattice está escalando su equipo de ingeniería GTM con dos vacantes activas para automatizar enriquecimiento en cascada y gobernanza antes de sincronizar con HubSpot.",
+        "aiIcebreaker": "Vi en Greenhouse que están sumando 2 Senior GTM Engineers en Lattice; justo ahí suele aparecer la fricción entre waterfalls de Clay y campos verificados por SDRs.",
+        "buyingSignals": [
+          "2 vacantes activas de Senior GTM Engineer en Greenhouse",
+          "Expansión de automatizaciones RevOps sobre HubSpot Enterprise",
+          "Incremento de tráfico en flujos de inbound scoring"
+        ],
+        "painPoints": [
+          "Sobrescritura de teléfonos directos verificados por SDRs",
+          "Falta de memoria negativa para evitar re-consultar proveedores sin cobertura"
+        ],
+        "techStack": ["HubSpot", "Clay", "Snowflake", "LeadMagic", "Gong"],
+        "intentScore": 94,
+        "recommendedAngle": "Protección de campos bloqueados por humanos y staging previo antes de crear contactos en HubSpot.",
+        "enigmaSignals": {
+          "estimated_headcount_growth_yoy": 18,
+          "gtm_open_roles": 4
+        }
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444402'::uuid,
+      'common_room',
+      '{
+        "sourcePlatform": "common_room",
+        "aiResearchSummary": "Tras cerrar su Serie B de $28M, StackWarden centraliza señales de producto y comunidad en Common Room para alimentar su máquina outbound dirigida a líderes de ingeniería.",
+        "aiIcebreaker": "Felicidades por la Serie B de $28M en StackWarden; notamos cómo están conectando señales de comunidad con flujos outbound técnicos.",
+        "buyingSignals": [
+          "Ronda Serie B reciente de $28M",
+          "Actividad de miembros del equipo en repositorios GitHub y comunidad RevOps",
+          "Mención explícita de Clay en descripción de vacante de Growth"
+        ],
+        "painPoints": [
+          "Ruido de cuentas con señales PLG que aún no cumplen umbrales de confianza",
+          "Normalización inconsistente de títulos técnicos hacia buyer personas"
+        ],
+        "techStack": ["Common Room", "HubSpot", "FullEnrich", "Segment", "PostHog"],
+        "intentScore": 89,
+        "recommendedAngle": "Convertir señales de comunidad y producto en registros gobernados con contexto IA adjunto en notas del CRM."
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444403'::uuid,
+      'lemlist',
+      '{
+        "sourcePlatform": "lemlist",
+        "aiResearchSummary": "QuorumCloud renovó liderazgo comercial y evalúa consolidar secuencias multicanal en lemlist sin contaminar su instancia principal de HubSpot con datos no verificados.",
+        "aiIcebreaker": "Priya, con la transición de liderazgo en ventas en QuorumCloud, normalmente el mayor reto es escalar secuencias en lemlist sin ensuciar el CRM.",
+        "buyingSignals": [
+          "Cambio reciente en dirección de ventas (nuevo VP Sales)",
+          "Evaluación activa de stack outbound multicanal",
+          "Teléfono móvil directo confirmado en llamada en vivo por SDR"
+        ],
+        "painPoints": [
+          "Sincronizaciones automáticas de Apollo pisando móviles verificados por SDRs",
+          "Falta de trazabilidad sobre qué proveedor aportó cada dato en el CRM"
+        ],
+        "techStack": ["HubSpot", "lemlist", "Prospeo", "Gong"],
+        "intentScore": 97,
+        "recommendedAngle": "Auditar linaje campo por campo y blindar móviles confirmados por SDRs antes de sincronizar campañas outbound."
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444404'::uuid,
+      'enigma',
+      '{
+        "sourcePlatform": "enigma",
+        "aiResearchSummary": "NordicFin amplió su equipo SDR en EMEA (+12 plazas) y muestra fuerte tracción transaccional según señales comerciales y de volumen operativo detectadas por Enigma.",
+        "aiIcebreaker": "Henrik, con la expansión de 12 nuevos SDRs en EMEA y el crecimiento operativo de NordicFin, mantener la frescura de datos en Salesforce es crítico.",
+        "buyingSignals": [
+          "Expansión de pod SDR en EMEA (+12 asientos)",
+          "Crecimiento interanual sostenido en volumen comercial reportado por Enigma",
+          "Apertura de nuevas entidades operativas en países nórdicos"
+        ],
+        "painPoints": [
+          "Decaimiento temporal de registros promovidos a Salesforce tras 45 días",
+          "Falta de contexto financiero y operativo en las notas del Lead en Salesforce"
+        ],
+        "techStack": ["Salesforce", "Enigma", "Outreach", "Snowflake"],
+        "intentScore": 82,
+        "recommendedAngle": "Inyectar señales de crecimiento de Enigma en ContentNote de Salesforce y programar re-verificación antes del umbral de 90 días.",
+        "enigmaSignals": {
+          "monthly_card_volume_usd": 4200000,
+          "yoy_revenue_growth_pct": 34,
+          "operating_locations": 7,
+          "kyb_verification_tier": "tier_1_verified"
+        }
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444405'::uuid,
+      'common_room',
+      '{
+        "sourcePlatform": "common_room",
+        "aiResearchSummary": "VervePay registró 3 visitas de alta intención en la página de precios en 48 horas, pero el dominio usa catch-all y el teléfono capturado corresponde a un conmutador.",
+        "aiIcebreaker": "Camila, vimos interés reciente de VervePay en automatizar sistemas GTM; estamos validando canales directos antes de enviar documentación técnica.",
+        "buyingSignals": [
+          "3 visitas a página de precios en últimas 48 horas",
+          "Evaluación activa de arquitectura RevOps en fintech de pagos"
+        ],
+        "painPoints": [
+          "Dominio catch-all impide confirmar entregabilidad SMTP estándar",
+          "Línea telefónica actual es centralita general (score 38/100)"
+        ],
+        "techStack": ["Common Room", "HubSpot", "Findymail", "Stripe"],
+        "intentScore": 76,
+        "recommendedAngle": "Retener en cuarentena sin gastar asientos CRM hasta obtener verificación secundaria o móvil directo.",
+        "enigmaSignals": {
+          "merchant_segment": "B2B Payments",
+          "yoy_revenue_growth_pct": 27
+        }
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444406'::uuid,
+      'trigify',
+      '{
+        "sourcePlatform": "trigify",
+        "aiResearchSummary": "Lead capturado vía Trigify por interacción social en evento logístico de LinkedIn; requiere normalización de cargo creativo y reemplazo de teléfono desconectado.",
+        "aiIcebreaker": "Trevor, vi tu participación en el hilo sobre automatización comercial en logística; ¿cómo están estandarizando sus listas de eventos?",
+        "buyingSignals": [
+          "Interacción en evento B2B de logística capturada por Trigify",
+          "Email corporativo verificado y activo"
+        ],
+        "painPoints": [
+          "Cargo no estándar en LinkedIn bloquea enrutamiento por seniority",
+          "Número telefónico marcado como dead_number por SDR"
+        ],
+        "techStack": ["Trigify", "Pipedrive", "LinkedIn Sales Navigator"],
+        "intentScore": 61,
+        "recommendedAngle": "Normalizar cargo mediante reglas IA y re-enriquecer teléfono directo antes de habilitar secuencia de llamadas."
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444407'::uuid,
+      'apollo',
+      '{
+        "sourcePlatform": "apollo",
+        "aiResearchSummary": "Contacto importado desde Apollo hace 118 días; permanece retenido en staging sin consumir cupo de contactos en HubSpot tras alerta SDR de posible cambio de rol.",
+        "aiIcebreaker": "Hannah, seguimos el crecimiento comercial de BeaconBio; queríamos confirmar quién lidera ahora operaciones comerciales tras tu transición.",
+        "buyingSignals": [
+          "Cuenta objetivo en biotecnología comercial",
+          "Retención preventiva en staging ahorró costo de asiento en HubSpot"
+        ],
+        "painPoints": [
+          "Datos vencidos (>90 días TTL) con posible salida de la empresa",
+          "Decaimiento de confianza compuesta a 49/100"
+        ],
+        "techStack": ["Apollo", "HubSpot", "Veeva"],
+        "intentScore": 45,
+        "recommendedAngle": "Ejecutar re-verificación de empleo en LinkedIn antes de reactivar o promover al CRM."
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444408'::uuid,
+      'clay',
+      '{
+        "sourcePlatform": "clay",
+        "aiResearchSummary": "Webhook de Clay originado por intención en G2, bloqueado automáticamente por la guarda de supresión al coincidir el dominio linearops.io con un cliente activo.",
+        "aiIcebreaker": "No contactar vía outbound frío: cuenta activa en cartera de clientes (redirigir señal de G2 a Customer Success).",
+        "buyingSignals": [
+          "Señal de comparación en categoría G2 capturada vía Clay",
+          "Colisión detectada contra lista de clientes activos en HubSpot"
+        ],
+        "painPoints": [
+          "Riesgo de contactar en frío a clientes existentes desde secuencias AI SDR"
+        ],
+        "techStack": ["Clay", "HubSpot", "G2"],
+        "intentScore": 91,
+        "recommendedAngle": "Bloquear promoción outbound y derivar alerta de expansión al Account Manager."
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444409'::uuid,
+      'instantly',
+      '{
+        "sourcePlatform": "instantly",
+        "aiResearchSummary": "Registro reingresado desde lista de webinar e Instantly, deduplicado y bloqueado automáticamente por registro previo de opt-out en secuencias.",
+        "aiIcebreaker": "No contactar: baja voluntaria registrada previamente en campaña outbound.",
+        "buyingSignals": [
+          "Reingreso por importación de webinar de demanda"
+        ],
+        "painPoints": [
+          "Riesgo de incumplimiento por re-enrolamiento tras opt-out en Instantly/Smartlead"
+        ],
+        "techStack": ["Instantly", "Smartlead", "Attio"],
+        "intentScore": 40,
+        "recommendedAngle": "Mantener en estado suppressed y auditar bloqueo para cumplimiento."
+      }'::jsonb
+    ),
+    (
+      '44444444-4444-4444-8444-444444444410'::uuid,
+      'apollo',
+      '{
+        "sourcePlatform": "apollo",
+        "aiResearchSummary": "KinetixData incorporó Snowflake y dbt recientemente en su stack analítico en Alemania; el lead permanece en staging mientras finaliza la verificación de email y teléfono.",
+        "aiIcebreaker": "Sofia, vimos que KinetixData acaba de sumar Snowflake y dbt; ¿cómo gobiernan hoy la calidad de datos antes de activar pipelines?",
+        "buyingSignals": [
+          "Adopción tecnográfica reciente de Snowflake y dbt",
+          "Cargo VP Data & Analytics alineado con ICP de gobernanza de datos"
+        ],
+        "painPoints": [
+          "Email aún sin verificación SMTP definitiva",
+          "Límite de tasa 429 en búsqueda de móvil alemán vía Kaspr"
+        ],
+        "techStack": ["Apollo", "Snowflake", "dbt", "Kaspr", "Attio"],
+        "intentScore": 74,
+        "recommendedAngle": "Completar verificación de email europeo y teléfono en cascada antes de promover a Attio."
+      }'::jsonb
+    )
+)
+update public.staged_leads sl
+set
+  source_platform = coalesce(sl.source_platform, es.source_platform),
+  ai_context = case
+    when sl.ai_context = '{}'::jsonb then es.ai_context
+    else sl.ai_context
+  end
+from enrichment_seed es
+where sl.id = es.id
+  and (sl.source_platform is null or sl.ai_context = '{}'::jsonb);
 
 -- ---------------------------------------------------------------------------
 -- 4. Field Provenance (Includes Human-Locked Direct Dials)

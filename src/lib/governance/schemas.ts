@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { IngestLeadInput, IngestPayload } from "@/types/architer";
+import { adaptVendorPayload } from "./source-adapters";
 
 const emailStatusEnum = z.enum(["verified", "catch_all", "invalid", "unverified"]);
 const seniorityEnum = z.enum(["c_level", "vp", "director", "manager", "ic", "unknown"]);
@@ -13,7 +14,13 @@ const departmentEnum = z.enum([
   "executive",
   "other",
 ]);
-const crmTargetEnum = z.enum(["hubspot", "salesforce", "attio"]);
+export const crmTargetEnum = z.enum([
+  "hubspot",
+  "salesforce",
+  "pipedrive",
+  "attio",
+  "zoho",
+]);
 const overwritePolicyEnum = z.enum([
   "never_overwrite_blank",
   "protect_human_verified",
@@ -21,45 +28,70 @@ const overwritePolicyEnum = z.enum([
   "source_priority",
 ]);
 
-function coerceLeadInput(raw: unknown): unknown {
+export const aiProspectingContextSchema = z
+  .object({
+    sourcePlatform: z.string().optional(),
+    aiResearchSummary: z.string().optional(),
+    aiIcebreaker: z.string().optional(),
+    buyingSignals: z.array(z.string()).optional(),
+    painPoints: z.array(z.string()).optional(),
+    techStack: z.array(z.string()).optional(),
+    intentScore: z.number().min(0).max(100).optional(),
+    recommendedAngle: z.string().optional(),
+    enigmaSignals: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+    rawExtraFields: z.record(z.string(), z.unknown()).optional(),
+  })
+  .optional();
+
+export const crmFieldMappingSchema = z.object({
+  architerField: z.string().min(1),
+  crmProperty: z.string().min(1),
+  required: z.boolean(),
+  defaultValue: z.string().optional(),
+  allowedValues: z.array(z.string()).optional(),
+});
+
+export const crmNoteConfigSchema = z.object({
+  enabled: z.boolean(),
+  titleTemplate: z.string().min(1),
+  includeAiSummary: z.boolean(),
+  includeIcebreaker: z.boolean(),
+  includeSignals: z.boolean(),
+  includeTechStack: z.boolean(),
+  includeProvenance: z.boolean(),
+  includeRawExtraFields: z.boolean(),
+});
+
+export const crmSchemaContractSchema = z.object({
+  crm: crmTargetEnum,
+  objectType: z.string().min(1),
+  fieldMappings: z.array(crmFieldMappingSchema),
+  noteConfig: crmNoteConfigSchema,
+});
+
+export const crmSchemaPatchSchema = z
+  .object({
+    presetCrm: crmTargetEnum.optional(),
+    contract: crmSchemaContractSchema.optional(),
+  })
+  .refine((v) => Boolean(v.presetCrm || v.contract), {
+    message: "Provide presetCrm or contract",
+  });
+
+function coerceLeadInput(raw: unknown, platformHint?: string): unknown {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
   const obj = raw as Record<string, unknown>;
+  const adapted = adaptVendorPayload(obj, platformHint);
   return {
-    firstName: obj.firstName ?? obj.first_name ?? null,
-    lastName: obj.lastName ?? obj.last_name ?? null,
-    fullName: obj.fullName ?? obj.full_name ?? null,
-    email: obj.email ?? null,
-    emailStatus: obj.emailStatus ?? obj.email_status,
-    phone: obj.phone ?? null,
-    phoneScore:
-      obj.phoneScore !== undefined
-        ? Number(obj.phoneScore)
-        : obj.phone_score !== undefined
-        ? Number(obj.phone_score)
-        : undefined,
-    jobTitle: obj.jobTitle ?? obj.job_title ?? null,
-    normalizedTitle: obj.normalizedTitle ?? obj.normalized_title ?? undefined,
-    seniority: obj.seniority,
-    department: obj.department,
-    companyName: obj.companyName ?? obj.company_name ?? null,
-    companyDomain: obj.companyDomain ?? obj.company_domain ?? null,
-    linkedinUrl: obj.linkedinUrl ?? obj.linkedin_url ?? null,
-    confidenceScore:
-      obj.confidenceScore !== undefined
-        ? Number(obj.confidenceScore)
-        : obj.confidence_score !== undefined
-        ? Number(obj.confidence_score)
-        : undefined,
-    source: obj.source,
-    verifiedAt: obj.verifiedAt ?? obj.verified_at,
-    signalReason: obj.signalReason ?? obj.signal_reason,
-    fieldConfidences: obj.fieldConfidences ?? obj.field_confidences,
-    attempts: obj.attempts,
+    ...adapted,
+    ...(obj.rawPayload && typeof obj.rawPayload === "object"
+      ? { rawPayload: obj.rawPayload }
+      : {}),
   };
 }
 
 export const ingestLeadInputSchema = z.preprocess(
-  coerceLeadInput,
+  (raw) => coerceLeadInput(raw),
   z.object({
     firstName: z.string().nullable().optional(),
     lastName: z.string().nullable().optional(),
@@ -77,8 +109,11 @@ export const ingestLeadInputSchema = z.preprocess(
     linkedinUrl: z.string().nullable().optional(),
     confidenceScore: z.number().min(0).max(100).optional(),
     source: z.string().min(1).default("webhook"),
+    platform: z.string().optional(),
     verifiedAt: z.string().optional(),
     signalReason: z.string().optional(),
+    aiContext: aiProspectingContextSchema,
+    rawPayload: z.record(z.string(), z.unknown()).optional(),
     fieldConfidences: z.record(z.string(), z.number().min(0).max(100)).optional(),
     attempts: z
       .array(
@@ -98,22 +133,71 @@ export const ingestLeadInputSchema = z.preprocess(
 export const ingestPayloadSchema = z.union([
   z.object({
     source: z.string().min(1).optional(),
+    platform: z.string().min(1).optional(),
+    dryRun: z.boolean().optional(),
     leads: z.array(ingestLeadInputSchema).min(1),
   }),
   ingestLeadInputSchema,
 ]);
 
 export function parseIngestBody(
-  body: unknown
-): { success: true; data: IngestLeadInput | IngestPayload } | { success: false; error: string } {
-  const parsed = ingestPayloadSchema.safeParse(body);
+  body: unknown,
+  platformHint?: string
+):
+  | { success: true; data: IngestLeadInput | IngestPayload; dryRun?: boolean }
+  | { success: false; error: string } {
+  let normalizedBody = body;
+  let dryRunFlag: boolean | undefined;
+
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const obj = body as Record<string, unknown>;
+    if (typeof obj.dryRun === "boolean") {
+      dryRunFlag = obj.dryRun;
+    }
+    const hint =
+      platformHint ??
+      (typeof obj.platform === "string" ? obj.platform : undefined) ??
+      (typeof obj.source === "string" ? obj.source : undefined);
+
+    if (Array.isArray(obj.leads)) {
+      normalizedBody = {
+        ...obj,
+        leads: obj.leads.map((item) =>
+          item && typeof item === "object" && !Array.isArray(item)
+            ? coerceLeadInput(
+                {
+                  ...(obj.source && !(item as Record<string, unknown>).source
+                    ? { source: obj.source }
+                    : {}),
+                  ...(hint && !(item as Record<string, unknown>).platform
+                    ? { platform: hint }
+                    : {}),
+                  ...(item as Record<string, unknown>),
+                },
+                hint
+              )
+            : item
+        ),
+      };
+    } else if (hint) {
+      normalizedBody = coerceLeadInput(obj, hint);
+    }
+  }
+
+  const parsed = ingestPayloadSchema.safeParse(normalizedBody);
   if (!parsed.success) {
     return {
       success: false,
-      error: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "),
+      error: parsed.error.issues
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; "),
     };
   }
-  return { success: true, data: parsed.data as IngestLeadInput | IngestPayload };
+  return {
+    success: true,
+    data: parsed.data as IngestLeadInput | IngestPayload,
+    dryRun: dryRunFlag,
+  };
 }
 
 export const promoteBodySchema = z.object({
@@ -152,6 +236,7 @@ export const rulesPatchSchema = z.object({
   requireNormalizedTitle: z.boolean().optional(),
   targetCrm: crmTargetEnum.optional(),
   fieldPolicies: z.record(z.string(), overwritePolicyEnum).optional(),
+  crmSchemaContract: crmSchemaContractSchema.optional(),
 });
 
 export const suppressionCreateSchema = z.object({

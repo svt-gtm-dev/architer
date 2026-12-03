@@ -4,13 +4,11 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Database,
-  Headset,
   LayoutDashboard,
   Menu,
-  ScrollText,
+  Plug,
   ShieldCheck,
-  Webhook,
+  Users,
   X,
 } from "lucide-react";
 import type { CrmTarget } from "@/types/architer";
@@ -19,46 +17,29 @@ import { CrmTargetBadge } from "./Badges";
 interface NavItem {
   href: string;
   label: string;
-  description: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const NAV_ITEMS: NavItem[] = [
   {
     href: "/",
-    label: "Overview",
-    description: "Governance & funnel",
+    label: "Resumen",
     icon: LayoutDashboard,
   },
   {
     href: "/leads",
-    label: "Staged Leads",
-    description: "Provenance & gates",
-    icon: Database,
+    label: "Leads",
+    icon: Users,
   },
   {
-    href: "/sdr-queue",
-    label: "SDR Queue",
-    description: "Dial-ready feed",
-    icon: Headset,
+    href: "/conectores",
+    label: "Conectores y CLI",
+    icon: Plug,
   },
   {
-    href: "/governance",
-    label: "Governance Rules",
-    description: "Policies & firewall",
+    href: "/gobernanza",
+    label: "Gobernanza y CRM",
     icon: ShieldCheck,
-  },
-  {
-    href: "/ingest",
-    label: "Ingest & API",
-    description: "Webhooks & CSV",
-    icon: Webhook,
-  },
-  {
-    href: "/audit",
-    label: "Audit Ledger",
-    description: "Immutable diffs",
-    icon: ScrollText,
   },
 ];
 
@@ -100,7 +81,7 @@ export function AppShell({
         }
       })
       .catch(() => {
-        // Ignore network errors on shell metadata fallback
+        // Ignorar errores de red en metadatos del shell
       });
     return () => {
       cancelled = true;
@@ -116,15 +97,15 @@ export function AppShell({
   };
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-[#0E1118] border-r border-[#1F2633]">
+    <div className="flex h-full flex-col justify-between bg-[#090B10] border-r border-[#1C212E]">
       <div>
-        <div className="flex items-center justify-between px-5 py-5 border-b border-[#1F2633]">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#6366F1]/15 border border-[#6366F1]/40 shadow-[0_0_20px_-6px_rgba(99,102,241,0.5)]">
+        <div className="flex items-center justify-between px-5 py-5">
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#11141C] border border-[#1C212E]">
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
-                className="h-5 w-5 text-indigo-400"
+                className="h-4 w-4 text-[#6366F1]"
                 aria-hidden="true"
               >
                 <path
@@ -143,33 +124,23 @@ export function AppShell({
               </svg>
             </div>
             <div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-semibold tracking-wider text-slate-100">
-                  ARCHITER
-                </span>
-                <span className="rounded bg-[#6366F1]/20 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
-                  v1
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                GTM Staging &amp; Governance
-              </p>
+              <span className="text-sm font-semibold tracking-tight text-slate-100">
+                Architer
+              </span>
+              <p className="text-[11px] text-slate-500">Gobernanza GTM</p>
             </div>
           </Link>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="rounded-md p-1.5 text-slate-400 hover:bg-[#171C28] hover:text-slate-100 lg:hidden"
-            aria-label="Close navigation"
+            className="rounded-md p-1.5 text-slate-400 hover:bg-[#11141C] hover:text-slate-100 lg:hidden"
+            aria-label="Cerrar navegación"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <nav className="px-3 py-4 space-y-1" aria-label="Primary Navigation">
-          <div className="px-2.5 pb-2 text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-            Command Studio
-          </div>
+        <nav className="px-3 py-2 space-y-1" aria-label="Navegación principal">
           {NAV_ITEMS.map((item) => {
             const active = isActive(item.href);
             const Icon = item.icon;
@@ -178,27 +149,20 @@ export function AppShell({
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 transition-all ${
+                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                   active
-                    ? "bg-[#6366F1]/15 text-slate-100 border border-[#6366F1]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                    : "text-slate-400 border border-transparent hover:bg-[#12161F] hover:text-slate-200"
+                    ? "bg-[#11141C] text-slate-100 border border-[#1C212E]"
+                    : "text-slate-400 border border-transparent hover:bg-[#11141C]/60 hover:text-slate-200"
                 }`}
               >
                 <Icon
                   className={`h-4 w-4 shrink-0 ${
-                    active ? "text-indigo-400" : "text-slate-500"
+                    active ? "text-[#6366F1]" : "text-slate-500"
                   }`}
                 />
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium leading-tight">
-                    {item.label}
-                  </div>
-                  <div className="text-[11px] text-slate-500 truncate">
-                    {item.description}
-                  </div>
-                </div>
+                <span className="truncate flex-1">{item.label}</span>
                 {active ? (
-                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#6366F1]" />
                 ) : null}
               </Link>
             );
@@ -206,90 +170,71 @@ export function AppShell({
         </nav>
       </div>
 
-      <div className="p-4 border-t border-[#1F2633] space-y-3 bg-[#0B0D12]/60">
-        <div className="rounded-lg border border-[#1F2633] bg-[#12161F] p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-slate-400">
-              Storage Engine
-            </span>
+      <div className="px-4 py-4 border-t border-[#1C212E] space-y-2.5">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-slate-500">Motor</span>
+          <span
+            className={`inline-flex items-center gap-1.5 font-mono text-[11px] ${
+              storageMode === "supabase"
+                ? "text-emerald-300"
+                : "text-slate-300"
+            }`}
+          >
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${
-                storageMode === "supabase"
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                  : "border-indigo-500/30 bg-indigo-500/10 text-indigo-300"
+              className={`h-1.5 w-1.5 rounded-full ${
+                storageMode === "supabase" ? "bg-emerald-400" : "bg-[#6366F1]"
               }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  storageMode === "supabase"
-                    ? "bg-emerald-400"
-                    : "bg-indigo-400"
-                }`}
-              />
-              {storageMode === "supabase" ? "Supabase RLS" : "Demo Vault"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-slate-400">
-              Target CRM
-            </span>
-            <CrmTargetBadge target={targetCrm} />
-          </div>
+            />
+            {storageMode === "supabase" ? "Supabase" : "Demo"}
+          </span>
         </div>
-        <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
-          <span>Upstream Gated</span>
-          <span className="font-mono text-emerald-400/90">● Protected</span>
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-slate-500">CRM activo</span>
+          <CrmTargetBadge target={targetCrm} />
         </div>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#0B0D12] text-slate-100 flex">
-      {/* Desktop persistent sidebar */}
-      <aside className="hidden lg:block lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen">
+    <div className="min-h-screen bg-[#090B10] text-slate-100 flex">
+      <aside className="hidden lg:block lg:w-60 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen">
         {sidebarContent}
       </aside>
 
-      {/* Mobile slide-over sidebar */}
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative z-10 w-72 max-w-[85vw] h-full">
+          <div className="relative z-10 w-64 max-w-[85vw] h-full">
             {sidebarContent}
           </div>
         </div>
       ) : null}
 
-      {/* Main workspace column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile header bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#1F2633] bg-[#0B0D12]/90 backdrop-blur-md px-4 py-3 lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#1C212E] bg-[#090B10]/90 backdrop-blur-md px-4 py-3 lg:hidden">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg border border-[#1F2633] bg-[#12161F] p-2 text-slate-300 hover:text-white"
-              aria-label="Open navigation"
+              className="rounded-lg border border-[#1C212E] bg-[#11141C] p-2 text-slate-300 hover:text-white"
+              aria-label="Abrir navegación"
             >
               <Menu className="h-4 w-4" />
             </button>
-            <span className="text-sm font-semibold tracking-wider text-slate-100">
-              ARCHITER
+            <span className="text-sm font-semibold tracking-tight text-slate-100">
+              Architer
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <CrmTargetBadge target={targetCrm} />
-          </div>
+          <CrmTargetBadge target={targetCrm} />
         </header>
 
-        {/* Optional Page Header */}
         {title || actions ? (
-          <div className="border-b border-[#1F2633] bg-[#0B0D12]/80 px-4 py-5 sm:px-6 lg:px-8">
-            <div className="mx-auto flex max-w-[1440px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="border-b border-[#1C212E] px-4 py-6 sm:px-8">
+            <div className="mx-auto flex max-w-[1320px] flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 {title ? (
                   <h1 className="text-xl font-semibold tracking-tight text-slate-100 sm:text-2xl">
@@ -309,8 +254,8 @@ export function AppShell({
           </div>
         ) : null}
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-[1440px]">{children}</div>
+        <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8">
+          <div className="mx-auto max-w-[1320px]">{children}</div>
         </main>
       </div>
     </div>

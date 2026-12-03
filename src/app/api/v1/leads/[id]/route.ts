@@ -1,13 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLeadDetail } from "@/lib/db/repository";
+import { crmTargetEnum } from "@/lib/governance/schemas";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await context.params;
-    const detail = await getLeadDetail(id);
+    const rawCrm = request.nextUrl.searchParams.get("crm");
+    let previewCrm = undefined;
+    if (rawCrm) {
+      const parsedCrm = crmTargetEnum.safeParse(rawCrm.trim().toLowerCase());
+      if (!parsedCrm.success) {
+        return NextResponse.json(
+          { error: `Invalid crm target "${rawCrm}". Expected hubspot|salesforce|pipedrive|attio|zoho` },
+          { status: 400 }
+        );
+      }
+      previewCrm = parsedCrm.data;
+    }
+
+    const detail = await getLeadDetail(id, previewCrm);
     if (!detail) {
       return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }

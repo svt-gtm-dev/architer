@@ -1,5 +1,7 @@
 import type {
+  AiProspectingContext,
   AuditLogEntry,
+  CrmSchemaContract,
   CrmTarget,
   EnrichmentAttempt,
   FieldProvenance,
@@ -9,6 +11,7 @@ import type {
   StagedLead,
   SuppressionEntry,
 } from "@/types/architer";
+import { DEFAULT_CRM_CONTRACTS } from "@/lib/governance/crm-builders";
 import { DEFAULT_GOVERNANCE_RULES, DEFAULT_WORKSPACE_ID } from "./seed-data";
 import { getSupabaseServerClient } from "./supabase";
 
@@ -35,6 +38,9 @@ interface StagedLeadRow {
   last_verified_at: string;
   gate_results: GateCheckResult[] | null;
   signal_reason: string | null;
+  source_platform: string | null;
+  ai_context: AiProspectingContext | null;
+  crm_mapped_fields: Record<string, unknown> | null;
   crm_target: CrmTarget | null;
   promoted_at: string | null;
   created_at: string;
@@ -138,6 +144,13 @@ function mapLeadRow(
     attempts,
     gateResults: Array.isArray(row.gate_results) ? row.gate_results : [],
     ...(row.signal_reason ? { signalReason: row.signal_reason } : {}),
+    sourcePlatform: row.source_platform ?? null,
+    ...(row.ai_context && Object.keys(row.ai_context).length > 0
+      ? { aiContext: row.ai_context }
+      : {}),
+    ...(row.crm_mapped_fields && Object.keys(row.crm_mapped_fields).length > 0
+      ? { crmMappedFields: row.crm_mapped_fields }
+      : {}),
     crmTarget: row.crm_target ?? null,
     promotedAt: row.promoted_at ?? null,
     createdAt: row.created_at,
@@ -229,6 +242,20 @@ export async function fetchAllFromSupabase() {
   );
 
   const rawRules = rulesRes.data as Record<string, unknown> | null;
+  const resolvedTargetCrm: CrmTarget =
+    (rawRules?.target_crm as CrmTarget | undefined) ?? "hubspot";
+  const rawContract = rawRules?.crm_schema_contract as
+    | Partial<CrmSchemaContract>
+    | undefined;
+  const crmSchemaContract: CrmSchemaContract =
+    rawContract &&
+    typeof rawContract === "object" &&
+    rawContract.crm &&
+    Array.isArray(rawContract.fieldMappings) &&
+    rawContract.noteConfig
+      ? (rawContract as CrmSchemaContract)
+      : DEFAULT_CRM_CONTRACTS[resolvedTargetCrm] ?? DEFAULT_CRM_CONTRACTS.hubspot;
+
   const rules: GovernanceRuleConfig = rawRules
     ? {
         requireVerifiedEmail: Boolean(rawRules.require_verified_email),
@@ -239,11 +266,12 @@ export async function fetchAllFromSupabase() {
         agingThresholdDays: Number(rawRules.aging_threshold_days ?? 45),
         blockSuppressedDomains: Boolean(rawRules.block_suppressed_domains),
         requireNormalizedTitle: Boolean(rawRules.require_normalized_title),
-        targetCrm: (rawRules.target_crm as CrmTarget) ?? "hubspot",
+        targetCrm: resolvedTargetCrm,
         fieldPolicies: normalizeFieldPolicies(
           (rawRules.field_policies as Record<string, GovernanceRuleConfig["fieldPolicies"][string]>) ??
             DEFAULT_GOVERNANCE_RULES.fieldPolicies
         ),
+        crmSchemaContract,
       }
     : { ...DEFAULT_GOVERNANCE_RULES };
 
@@ -344,6 +372,13 @@ export async function upsertLeadInSupabase(
     last_verified_at: lead.lastVerifiedAt,
     gate_results: Array.isArray(lead.gateResults) ? lead.gateResults : [],
     signal_reason: lead.signalReason?.trim() || null,
+    source_platform: lead.sourcePlatform?.trim() || null,
+    ai_context:
+      lead.aiContext && typeof lead.aiContext === "object" ? lead.aiContext : {},
+    crm_mapped_fields:
+      lead.crmMappedFields && typeof lead.crmMappedFields === "object"
+        ? lead.crmMappedFields
+        : {},
     crm_target: lead.crmTarget ?? null,
     promoted_at: lead.promotedAt ?? null,
   });

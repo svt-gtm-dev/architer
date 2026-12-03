@@ -349,15 +349,19 @@ describe("Promotion Gate & Freshness Engine", () => {
     expect(decayedRes.freshnessState).toBe("stale");
   });
 
-  it("builds CRM payloads for HubSpot, Salesforce, and Attio", () => {
+  it("builds CRM payloads for HubSpot, Salesforce, Pipedrive, Attio, and Zoho", () => {
     const lead = makeLead();
     const hs = buildCrmPayload(lead, "hubspot");
     const sf = buildCrmPayload(lead, "salesforce");
+    const pd = buildCrmPayload(lead, "pipedrive");
     const at = buildCrmPayload(lead, "attio");
+    const zh = buildCrmPayload(lead, "zoho");
 
     expect(hs.objectType).toBe("contacts");
     expect(sf.sobject).toBe("Lead");
+    expect(pd.objectType).toBe("persons");
     expect(at.object).toBe("people");
+    expect(zh.module).toBe("Leads");
   });
 });
 

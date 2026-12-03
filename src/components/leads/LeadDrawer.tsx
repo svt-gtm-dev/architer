@@ -3,23 +3,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  Ban,
   Check,
   CheckCircle2,
-  Coins,
   Copy,
-  ExternalLink,
-  History,
   Lock,
   LockOpen,
   Rocket,
-  ShieldAlert,
   Sparkles,
   X,
   XCircle,
 } from "lucide-react";
 import type {
   AuditLogEntry,
+  CrmSyncBundle,
   CrmTarget,
   EnrichmentAttemptOutcome,
   GateCheckResult,
@@ -28,8 +24,10 @@ import type {
 } from "@/types/architer";
 import {
   ConfidenceBar,
+  CRM_LABELS,
   CrmTargetBadge,
   EmailStatusBadge,
+  formatPlatformLabel,
   FreshnessBadge,
   LeadStatusBadge,
   PhoneScoreMeter,
@@ -40,11 +38,13 @@ interface LeadDetailResponse {
   auditLogs: AuditLogEntry[];
   feedback: SdrFeedback[];
   targetCrm: CrmTarget;
+  crmBundle?: CrmSyncBundle;
 }
 
 interface PromoteSuccessResponse {
   lead: StagedLead;
   crmPayload: Record<string, unknown>;
+  crmBundle?: CrmSyncBundle;
   targetCrm: CrmTarget;
   auditEntry: AuditLogEntry;
 }
@@ -54,6 +54,8 @@ interface PromoteErrorResponse {
   gateResults?: GateCheckResult[];
 }
 
+type DrawerTab = "perfil" | "senales" | "crm";
+
 interface LeadDrawerProps {
   leadId: string | null;
   initialLead?: StagedLead | null;
@@ -61,45 +63,69 @@ interface LeadDrawerProps {
   onLeadUpdated?: (lead: StagedLead) => void;
 }
 
-function AttemptOutcomeBadge({ outcome }: { outcome: EnrichmentAttemptOutcome }) {
+const CRM_OPTIONS: CrmTarget[] = [
+  "hubspot",
+  "salesforce",
+  "pipedrive",
+  "attio",
+  "zoho",
+];
+
+const FIELD_LABELS_ES: Record<string, string> = {
+  firstName: "Nombre",
+  lastName: "Apellido",
+  fullName: "Nombre completo",
+  email: "Email",
+  phone: "Teléfono",
+  jobTitle: "Cargo",
+  normalizedTitle: "Cargo normalizado",
+  companyName: "Empresa",
+  companyDomain: "Dominio",
+  linkedinUrl: "LinkedIn",
+};
+
+function AttemptOutcomePill({ outcome }: { outcome: EnrichmentAttemptOutcome }) {
   const map: Record<
     EnrichmentAttemptOutcome,
-    { label: string; classes: string }
+    { label: string; dot: string; text: string }
   > = {
     found: {
-      label: "found",
-      classes: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+      label: "Encontrado",
+      dot: "bg-emerald-400",
+      text: "text-emerald-300",
     },
     not_found: {
-      label: "not_found",
-      classes: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+      label: "Sin resultado",
+      dot: "bg-amber-400",
+      text: "text-amber-300",
     },
     skipped_cached: {
-      label: "skipped_cached",
-      classes: "border-indigo-500/35 bg-indigo-500/15 text-indigo-300",
+      label: "Omitido (caché)",
+      dot: "bg-[#6366F1]",
+      text: "text-indigo-300",
     },
     error: {
-      label: "error",
-      classes: "border-rose-500/35 bg-rose-500/10 text-rose-300",
+      label: "Error",
+      dot: "bg-rose-400",
+      text: "text-rose-300",
     },
   };
   const cfg = map[outcome] ?? map.not_found;
   return (
-    <span
-      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${cfg.classes}`}
-    >
-      {cfg.label}
+    <span className={`inline-flex items-center gap-1.5 text-xs ${cfg.text}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+      <span>{cfg.label}</span>
     </span>
   );
 }
 
-function formatDateTime(iso?: string | null): string {
+function formatDateEs(iso?: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString("es-ES", {
+    day: "2-digit",
     month: "short",
-    day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -111,6 +137,7 @@ export function LeadDrawer({
   onClose,
   onLeadUpdated,
 }: LeadDrawerProps) {
+  const [activeTab, setActiveTab] = useState<DrawerTab>("perfil");
   const [detail, setDetail] = useState<LeadDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,29 +147,32 @@ export function LeadDrawer({
   const [promoteError, setPromoteError] = useState<PromoteErrorResponse | null>(
     null
   );
-  const [crmPayloadPreview, setCrmPayloadPreview] = useState<{
-    targetCrm: CrmTarget;
-    payload: Record<string, unknown>;
-  } | null>(null);
-  const [copiedPayload, setCopiedPayload] = useState(false);
+  const [promotedResult, setPromotedResult] =
+    useState<PromoteSuccessResponse | null>(null);
   const [lockingField, setLockingField] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const fetchDetail = useCallback(async (id: string) => {
+  const fetchDetail = useCallback(async (id: string, crm?: CrmTarget) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/leads/${encodeURIComponent(id)}`, {
+      const qs = crm ? `?crm=${encodeURIComponent(crm)}` : "";
+      const res = await fetch(`/api/v1/leads/${encodeURIComponent(id)}${qs}`, {
         cache: "no-store",
       });
       if (!res.ok) {
-        throw new Error(`Failed to fetch lead detail (${res.status})`);
+        throw new Error(`Error al cargar detalle (${res.status})`);
       }
       const json: LeadDetailResponse = await res.json();
       setDetail(json);
-      setSelectedCrm(json.lead.crmTarget ?? json.targetCrm ?? "hubspot");
+      if (!crm) {
+        setSelectedCrm(json.lead.crmTarget ?? json.targetCrm ?? "hubspot");
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load lead");
+      setError(
+        err instanceof Error ? err.message : "No se pudo cargar el lead"
+      );
     } finally {
       setLoading(false);
     }
@@ -152,12 +182,13 @@ export function LeadDrawer({
     if (!leadId) {
       setDetail(null);
       setPromoteError(null);
-      setCrmPayloadPreview(null);
+      setPromotedResult(null);
       setActionNotice(null);
+      setActiveTab("perfil");
       return;
     }
     setPromoteError(null);
-    setCrmPayloadPreview(null);
+    setPromotedResult(null);
     setActionNotice(null);
     fetchDetail(leadId);
   }, [leadId, fetchDetail]);
@@ -174,23 +205,29 @@ export function LeadDrawer({
   const lead = detail?.lead ?? initialLead ?? null;
   const auditLogs = detail?.auditLogs ?? [];
   const feedback = detail?.feedback ?? [];
+  const crmBundle = promotedResult?.crmBundle ?? detail?.crmBundle ?? null;
 
   const provenanceRows = useMemo(() => {
     if (!lead) return [];
     return Object.values(lead.fieldProvenance ?? {});
   }, [lead]);
 
-  const skippedCount = useMemo(() => {
+  const skippedCredits = useMemo(() => {
     if (!lead) return 0;
-    return lead.attempts.filter((a) => a.outcome === "skipped_cached").length;
-  }, [lead]);
-
-  const notFoundCount = useMemo(() => {
-    if (!lead) return 0;
-    return lead.attempts.filter((a) => a.outcome === "not_found").length;
+    return lead.attempts
+      .filter((a) => a.outcome === "skipped_cached")
+      .reduce((acc, a) => acc + (a.creditsCost || 1), 0);
   }, [lead]);
 
   if (!leadId) return null;
+
+  async function handleCrmChange(nextCrm: CrmTarget) {
+    setSelectedCrm(nextCrm);
+    setPromoteError(null);
+    if (leadId) {
+      await fetchDetail(leadId, nextCrm);
+    }
+  }
 
   async function handlePromote() {
     if (!lead) return;
@@ -209,24 +246,22 @@ export function LeadDrawer({
       const data = await res.json();
       if (!res.ok) {
         setPromoteError({
-          error: data.error ?? `Promotion blocked (${res.status})`,
+          error: data.error ?? `Promoción bloqueada (${res.status})`,
           gateResults: data.gateResults,
         });
         return;
       }
       const success = data as PromoteSuccessResponse;
-      setCrmPayloadPreview({
-        targetCrm: success.targetCrm,
-        payload: success.crmPayload,
-      });
+      setPromotedResult(success);
       setActionNotice(
-        `Promoted ${success.lead.fullName} to ${success.targetCrm.toUpperCase()} staging payload.`
+        `Lead promovido a ${CRM_LABELS[success.targetCrm]?.label ?? success.targetCrm}.`
       );
       setDetail((prev) =>
         prev
           ? {
               ...prev,
               lead: success.lead,
+              crmBundle: success.crmBundle ?? prev.crmBundle,
               auditLogs: [success.auditEntry, ...prev.auditLogs],
             }
           : null
@@ -234,7 +269,10 @@ export function LeadDrawer({
       onLeadUpdated?.(success.lead);
     } catch (err) {
       setPromoteError({
-        error: err instanceof Error ? err.message : "Promotion request failed",
+        error:
+          err instanceof Error
+            ? err.message
+            : "Error al promover el lead al CRM",
       });
     } finally {
       setPromoting(false);
@@ -254,197 +292,169 @@ export function LeadDrawer({
           body: JSON.stringify({
             field,
             locked: !currentLocked,
-            lockedBy: "RevOps Operator",
+            lockedBy: "revisor_gtm",
           }),
         }
       );
+      const data = await res.json();
       if (!res.ok) {
-        const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.error ?? `Failed to update lock (${res.status})`);
+        throw new Error(data.error ?? "No se pudo actualizar el bloqueo");
       }
-      const result: { lead: StagedLead; auditEntry: AuditLogEntry } =
-        await res.json();
       setDetail((prev) =>
         prev
           ? {
               ...prev,
-              lead: result.lead,
-              auditLogs: [result.auditEntry, ...prev.auditLogs],
+              lead: data.lead,
+              auditLogs: data.auditEntry
+                ? [data.auditEntry, ...prev.auditLogs]
+                : prev.auditLogs,
             }
           : null
       );
       setActionNotice(
-        `${field} ${!currentLocked ? "locked (Human Verified)" : "unlocked"}.`
+        !currentLocked
+          ? `Campo "${FIELD_LABELS_ES[field] ?? field}" protegido contra sobrescrituras.`
+          : `Bloqueo removido de "${FIELD_LABELS_ES[field] ?? field}".`
       );
-      onLeadUpdated?.(result.lead);
+      onLeadUpdated?.(data.lead);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Lock toggle failed");
+      setError(
+        err instanceof Error ? err.message : "Error al cambiar bloqueo"
+      );
     } finally {
       setLockingField(null);
     }
   }
 
-  async function copyPayload() {
-    if (!crmPayloadPreview) return;
+  async function copyText(key: string, text: string) {
     try {
-      await navigator.clipboard.writeText(
-        JSON.stringify(crmPayloadPreview.payload, null, 2)
-      );
-      setCopiedPayload(true);
-      setTimeout(() => setCopiedPayload(false), 1800);
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1600);
     } catch {
-      // Ignore clipboard failure
+      // Ignorar si falla clipboard
     }
   }
 
+  const ai = lead?.aiContext;
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Lead Governance Inspector"
-    >
-      {/* Backdrop */}
+    <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="fixed inset-0 bg-black/75 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-black/75 backdrop-blur-xs"
         onClick={onClose}
       />
 
-      {/* Drawer Panel */}
-      <div className="relative z-10 flex h-full w-full max-w-3xl flex-col border-l border-[#1F2633] bg-[#0B0D12] shadow-2xl">
-        {/* Sticky Drawer Header */}
-        <div className="border-b border-[#1F2633] bg-[#12161F] px-6 py-4">
+      <aside
+        role="dialog"
+        aria-label={lead ? `Detalle de ${lead.fullName}` : "Detalle de lead"}
+        className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-[#1C212E] bg-[#090B10]"
+      >
+        {/* Cabecera */}
+        <div className="border-b border-[#1C212E] px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="text-lg font-semibold text-slate-100 truncate">
+                  {lead?.fullName ?? "Cargando..."}
+                </h2>
+                {lead ? <LeadStatusBadge status={lead.status} /> : null}
+              </div>
               {lead ? (
-                <>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <h2 className="text-lg font-semibold text-slate-100 truncate">
-                      {lead.fullName}
-                    </h2>
-                    <LeadStatusBadge status={lead.status} />
-                    <FreshnessBadge
-                      state={lead.freshnessState}
-                      lastVerifiedAt={lead.lastVerifiedAt}
-                    />
-                  </div>
-                  <p className="mt-1 text-xs text-slate-300">
-                    {lead.normalizedTitle ?? lead.jobTitle}
-                    <span className="text-slate-500"> · </span>
-                    <span className="font-medium text-slate-200">
-                      {lead.companyName}
+                <p className="mt-1 text-xs text-slate-400">
+                  {lead.normalizedTitle ?? lead.jobTitle} · {lead.companyName}
+                  {lead.companyDomain ? (
+                    <span className="font-mono text-slate-500">
+                      {" "}
+                      ({lead.companyDomain})
                     </span>
-                    {lead.companyDomain ? (
-                      <>
-                        <span className="text-slate-500"> · </span>
-                        <span className="font-mono text-indigo-300">
-                          {lead.companyDomain}
-                        </span>
-                      </>
-                    ) : null}
-                  </p>
-                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-                    <span className="font-mono text-slate-300">
-                      {lead.email ?? "no-email"}
-                    </span>
-                    <EmailStatusBadge status={lead.emailStatus} size="xs" />
-                    <span className="font-mono text-slate-400">
-                      {lead.phone ?? "no-phone"}
-                    </span>
-                    <PhoneScoreMeter
-                      score={lead.phoneScore}
-                      compact
-                      locked={Boolean(lead.fieldProvenance?.phone?.lockedByHuman)}
-                    />
-                  </div>
-                </>
-              ) : (
-                <div className="text-sm text-slate-400">Loading lead...</div>
-              )}
+                  ) : null}
+                </p>
+              ) : null}
             </div>
-
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-[#1F2633] bg-[#0B0D12] p-2 text-slate-400 hover:border-slate-600 hover:text-slate-100 cursor-pointer"
-              aria-label="Close drawer"
+              className="rounded-lg border border-[#1C212E] bg-[#11141C] p-1.5 text-slate-400 hover:text-white cursor-pointer"
+              aria-label="Cerrar panel"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          {/* Promote Action Bar */}
           {lead ? (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#1F2633] bg-[#0B0D12] px-3.5 py-2.5">
-              <div className="flex items-center gap-3">
-                <ConfidenceBar score={lead.confidenceScore} />
-                <span className="hidden sm:inline text-xs text-slate-500">|</span>
-                <span className="font-mono text-[11px] uppercase text-slate-400">
-                  {lead.seniority} · {lead.department}
+            <div className="mt-4 flex flex-wrap items-center gap-4 text-xs">
+              <EmailStatusBadge status={lead.emailStatus} />
+              <FreshnessBadge
+                state={lead.freshnessState}
+                lastVerifiedAt={lead.lastVerifiedAt}
+              />
+              <span className="text-slate-500">
+                Origen:{" "}
+                <span className="font-mono text-slate-300">
+                  {formatPlatformLabel(lead.sourcePlatform)}
                 </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <select
-                  value={selectedCrm}
-                  onChange={(e) => setSelectedCrm(e.target.value as CrmTarget)}
-                  aria-label="Target CRM"
-                  className="rounded-md border border-[#1F2633] bg-[#12161F] px-2.5 py-1.5 font-mono text-xs text-slate-200 focus:border-[#6366F1] focus:outline-none"
-                >
-                  <option value="hubspot">HubSpot</option>
-                  <option value="salesforce">Salesforce</option>
-                  <option value="attio">Attio</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={handlePromote}
-                  disabled={promoting}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#6366F1] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
-                >
-                  <Rocket className="h-3.5 w-3.5" />
-                  {promoting ? "Promoting..." : "Promote to CRM"}
-                </button>
-              </div>
+              </span>
+              <span className="text-slate-500">
+                Confianza:{" "}
+                <span className="font-mono text-slate-200">
+                  {lead.confidenceScore}%
+                </span>
+              </span>
             </div>
           ) : null}
+
+          {/* Pestañas del Drawer */}
+          <div className="mt-5 flex items-center gap-1 rounded-lg border border-[#1C212E] bg-[#11141C] p-1">
+            {[
+              { id: "perfil" as const, label: "Perfil y Linaje" },
+              { id: "senales" as const, label: "Señales y Nota IA" },
+              { id: "crm" as const, label: "Payload CRM" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  activeTab === tab.id
+                    ? "bg-[#6366F1] text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Scrollable Body */}
+        {/* Cuerpo */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
           {error ? (
-            <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200">
+            <div className="rounded-xl border border-rose-500/35 bg-[#11141C] p-3.5 text-xs text-rose-300">
               {error}
             </div>
           ) : null}
 
           {actionNotice ? (
-            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-              <span>{actionNotice}</span>
+            <div className="rounded-xl border border-emerald-500/35 bg-[#11141C] p-3.5 text-xs text-emerald-300">
+              {actionNotice}
             </div>
           ) : null}
 
-          {/* Promotion Blocked (422) Alert */}
           {promoteError ? (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-sm font-semibold text-rose-300">
-                <Ban className="h-4 w-4 text-rose-400" />
-                CRM Promotion Blocked by Governance Gate
+            <div className="rounded-xl border border-rose-500/35 bg-[#11141C] p-4 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-medium text-rose-300">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{promoteError.error}</span>
               </div>
-              <p className="text-xs text-rose-200/90">{promoteError.error}</p>
               {promoteError.gateResults?.length ? (
-                <ul className="space-y-1 pt-1">
+                <ul className="space-y-1 pl-6 text-xs text-slate-400">
                   {promoteError.gateResults
                     .filter((g) => !g.passed)
                     .map((g) => (
-                      <li
-                        key={g.ruleKey}
-                        className="flex items-start gap-2 font-mono text-[11px] text-rose-200"
-                      >
-                        <XCircle className="h-3.5 w-3.5 text-rose-400 mt-0.5 shrink-0" />
-                        <span>
-                          <strong>{g.label}:</strong> {g.reason}
-                        </span>
+                      <li key={g.ruleKey}>
+                        <span className="text-slate-200">{g.label}:</span>{" "}
+                        {g.reason}
                       </li>
                     ))}
                 </ul>
@@ -452,378 +462,537 @@ export function LeadDrawer({
             </div>
           ) : null}
 
-          {/* Live CRM JSON Payload Preview */}
-          {crmPayloadPreview ? (
-            <section className="rounded-xl border border-indigo-500/40 bg-[#12161F] overflow-hidden">
-              <div className="flex items-center justify-between border-b border-[#1F2633] bg-[#171C28] px-4 py-2.5">
-                <div className="flex items-center gap-2">
-                  <Rocket className="h-3.5 w-3.5 text-indigo-400" />
-                  <span className="text-xs font-semibold text-slate-100">
-                    CRM Promotion Payload Preview
-                  </span>
-                  <CrmTargetBadge target={crmPayloadPreview.targetCrm} />
-                </div>
-                <button
-                  type="button"
-                  onClick={copyPayload}
-                  className="inline-flex items-center gap-1 rounded border border-[#1F2633] bg-[#0B0D12] px-2 py-1 font-mono text-[11px] text-slate-300 hover:text-white cursor-pointer"
-                >
-                  {copiedPayload ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-400" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" />
-                      Copy JSON
-                    </>
-                  )}
-                </button>
-              </div>
-              <pre className="max-h-64 overflow-auto p-4 font-mono text-xs leading-relaxed text-emerald-300">
-                {JSON.stringify(crmPayloadPreview.payload, null, 2)}
-              </pre>
-            </section>
-          ) : null}
-
           {loading && !detail ? (
-            <div className="py-8 text-center text-xs text-slate-500">
-              Loading full governance lineage...
+            <div className="py-12 text-center text-xs text-slate-500">
+              Cargando detalles del lead...
             </div>
           ) : null}
 
-          {lead ? (
-            <>
-              {/* Signal Callout */}
-              {lead.signalReason ? (
-                <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 px-4 py-3 flex items-start gap-2.5">
-                  <Sparkles className="h-4 w-4 text-indigo-400 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
-                      Buying Signal
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-200">
-                      {lead.signalReason}
-                    </p>
+          {lead && activeTab === "perfil" ? (
+            <div className="space-y-6">
+              {/* Métricas clave */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-3.5">
+                  <div className="text-[11px] text-slate-400">Email</div>
+                  <div className="mt-1 font-mono text-xs text-slate-100 truncate">
+                    {lead.email ?? "Sin email"}
                   </div>
                 </div>
-              ) : null}
-
-              {/* 1. Field Provenance & Human Lock Table */}
-              <section className="rounded-xl border border-[#1F2633] bg-[#12161F] overflow-hidden">
-                <div className="flex items-center justify-between border-b border-[#1F2633] px-4 py-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-100">
-                      Field Provenance &amp; Overwrite Protection
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Lock human-verified fields to block downstream Apollo/Clay overwrites
-                    </p>
+                <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-3.5">
+                  <div className="text-[11px] text-slate-400">
+                    Score teléfono
                   </div>
-                  {lead.linkedinUrl ? (
-                    <a
-                      href={lead.linkedinUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-[11px] text-indigo-400 hover:text-indigo-300"
-                    >
-                      LinkedIn <ExternalLink className="h-3 w-3" />
-                    </a>
-                  ) : null}
+                  <div className="mt-1.5">
+                    <PhoneScoreMeter
+                      score={lead.phoneScore}
+                      locked={Boolean(lead.fieldProvenance?.phone?.lockedByHuman)}
+                    />
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-3.5">
+                  <div className="text-[11px] text-slate-400">
+                    Confianza global
+                  </div>
+                  <div className="mt-1.5">
+                    <ConfidenceBar score={lead.confidenceScore} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Linaje por campo + Bloqueo humano */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Linaje por campo
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    Protege campos verificados contra sobrescrituras
+                  </span>
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="overflow-hidden rounded-xl border border-[#1C212E] bg-[#11141C]">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#1F2633] bg-[#0B0D12]/60 text-[11px] uppercase tracking-wider text-slate-400">
+                    <thead className="border-b border-[#1C212E] text-[11px] text-slate-400">
                       <tr>
-                        <th className="px-4 py-2.5 font-medium">Field</th>
-                        <th className="px-4 py-2.5 font-medium">Value</th>
-                        <th className="px-4 py-2.5 font-medium">Source</th>
-                        <th className="px-4 py-2.5 font-medium">Conf.</th>
+                        <th className="px-4 py-2.5 font-medium">Campo</th>
+                        <th className="px-4 py-2.5 font-medium">Valor</th>
+                        <th className="px-4 py-2.5 font-medium">Fuente</th>
                         <th className="px-4 py-2.5 font-medium text-right">
-                          Human Lock
+                          Protección
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#1F2633]">
-                      {provenanceRows.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={5}
-                            className="px-4 py-4 text-center text-slate-500"
-                          >
-                            No provenance entries recorded.
+                    <tbody className="divide-y divide-[#1C212E]">
+                      {provenanceRows.map((prov) => (
+                        <tr key={prov.field}>
+                          <td className="px-4 py-2.5 font-medium text-slate-300">
+                            {FIELD_LABELS_ES[prov.field] ?? prov.field}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-slate-200 max-w-[180px] truncate">
+                            {prov.value ?? "—"}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-400">
+                            <span className="font-mono text-[11px]">
+                              {prov.source}
+                            </span>
+                            <span className="ml-1.5 text-[11px] text-slate-500">
+                              ({prov.confidence}%)
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              type="button"
+                              disabled={lockingField === prov.field}
+                              onClick={() =>
+                                handleToggleLock(prov.field, prov.lockedByHuman)
+                              }
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition cursor-pointer disabled:opacity-50 ${
+                                prov.lockedByHuman
+                                  ? "border-[#6366F1]/45 bg-[#6366F1]/15 text-indigo-200"
+                                  : "border-[#1C212E] bg-[#090B10] text-slate-400 hover:text-slate-200"
+                              }`}
+                            >
+                              {prov.lockedByHuman ? (
+                                <>
+                                  <Lock className="h-3 w-3" />
+                                  Desbloquear
+                                </>
+                              ) : (
+                                <>
+                                  <LockOpen className="h-3 w-3" />
+                                  Bloquear
+                                </>
+                              )}
+                            </button>
                           </td>
                         </tr>
-                      ) : (
-                        provenanceRows.map((prov) => {
-                          const isBusy = lockingField === prov.field;
-                          return (
-                            <tr
-                              key={prov.field}
-                              className="hover:bg-[#171C28]/50"
-                            >
-                              <td className="px-4 py-2.5 font-mono font-medium text-slate-200">
-                                {prov.field}
-                              </td>
-                              <td className="px-4 py-2.5 font-mono text-slate-300 max-w-[200px] truncate">
-                                {prov.value ?? (
-                                  <span className="text-slate-500">null</span>
-                                )}
-                              </td>
-                              <td className="px-4 py-2.5">
-                                <span className="rounded bg-[#0B0D12] border border-[#1F2633] px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
-                                  {prov.source}
-                                </span>
-                              </td>
-                              <td className="px-4 py-2.5 font-mono text-slate-300 tabular-nums">
-                                {Math.round(prov.confidence)}%
-                              </td>
-                              <td className="px-4 py-2.5 text-right">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() =>
-                                    handleToggleLock(
-                                      prov.field,
-                                      prov.lockedByHuman
-                                    )
-                                  }
-                                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition cursor-pointer disabled:opacity-50 ${
-                                    prov.lockedByHuman
-                                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                                      : "border-[#1F2633] bg-[#0B0D12] text-slate-400 hover:border-slate-500 hover:text-slate-200"
-                                  }`}
-                                  title={
-                                    prov.lockedByHuman
-                                      ? `Locked by ${prov.lockedBy ?? "Human"}`
-                                      : "Click to lock as Human Verified"
-                                  }
-                                >
-                                  {prov.lockedByHuman ? (
-                                    <>
-                                      <Lock className="h-3 w-3 text-emerald-400" />
-                                      Locked
-                                    </>
-                                  ) : (
-                                    <>
-                                      <LockOpen className="h-3 w-3" />
-                                      Lock
-                                    </>
-                                  )}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
+                      ))}
                     </tbody>
                   </table>
                 </div>
               </section>
 
-              {/* 2. Promotion Gate Checklist */}
-              <section className="rounded-xl border border-[#1F2633] bg-[#12161F] overflow-hidden">
-                <div className="flex items-center justify-between border-b border-[#1F2633] px-4 py-3">
-                  <h3 className="text-sm font-semibold text-slate-100">
-                    Promotion Gate Checklist
-                  </h3>
-                  <span className="font-mono text-[11px] text-slate-400">
-                    {lead.gateResults.filter((g) => g.passed).length}/
-                    {lead.gateResults.length} passed
-                  </span>
-                </div>
-                <div className="divide-y divide-[#1F2633]">
-                  {lead.gateResults.length === 0 ? (
-                    <div className="px-4 py-4 text-xs text-slate-500">
-                      No gate checks evaluated yet.
-                    </div>
-                  ) : (
-                    lead.gateResults.map((gate) => (
-                      <div
-                        key={gate.ruleKey}
-                        className="flex items-start justify-between gap-3 px-4 py-3"
-                      >
-                        <div className="flex items-start gap-2.5">
-                          {gate.passed ? (
-                            <CheckCircle2 className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
-                          ) : gate.severity === "blocker" ? (
-                            <XCircle className="h-4 w-4 text-rose-400 mt-0.5 shrink-0" />
-                          ) : (
-                            <AlertTriangle className="h-4 w-4 text-amber-400 mt-0.5 shrink-0" />
-                          )}
-                          <div>
-                            <div className="text-xs font-medium text-slate-100">
-                              {gate.label}
-                            </div>
-                            <div className="mt-0.5 text-xs text-slate-400">
-                              {gate.reason}
-                            </div>
+              {/* Checklist de compuertas */}
+              <section className="space-y-2.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Compuertas de validación
+                </h3>
+                <div className="divide-y divide-[#1C212E] rounded-xl border border-[#1C212E] bg-[#11141C]">
+                  {lead.gateResults.map((gate) => (
+                    <div
+                      key={gate.ruleKey}
+                      className="flex items-start justify-between gap-3 px-4 py-3 text-xs"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        {gate.passed ? (
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        ) : (
+                          <XCircle
+                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                              gate.severity === "blocker"
+                                ? "text-rose-400"
+                                : "text-amber-400"
+                            }`}
+                          />
+                        )}
+                        <div>
+                          <div className="font-medium text-slate-200">
+                            {gate.label}
+                          </div>
+                          <div className="mt-0.5 text-slate-400">
+                            {gate.reason}
                           </div>
                         </div>
-                        <span
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase shrink-0 ${
-                            gate.passed
-                              ? "bg-emerald-500/10 text-emerald-300"
-                              : gate.severity === "blocker"
-                                ? "bg-rose-500/15 text-rose-300"
-                                : "bg-amber-500/15 text-amber-300"
-                          }`}
-                        >
-                          {gate.passed ? "pass" : gate.severity}
-                        </span>
                       </div>
-                    ))
-                  )}
+                      <span
+                        className={`font-mono text-[11px] shrink-0 ${
+                          gate.passed ? "text-emerald-400" : "text-rose-400"
+                        }`}
+                      >
+                        {gate.passed ? "OK" : "Bloqueo"}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </section>
 
-              {/* 3. Attempt Lineage / Negative Memory */}
-              <section className="rounded-xl border border-[#1F2633] bg-[#12161F] overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1F2633] px-4 py-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-100">
-                      Attempt Lineage &amp; Negative Memory
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Tracks provider misses so waterfalls never burn credits twice
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 font-mono text-[11px]">
-                    {notFoundCount > 0 ? (
-                      <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-amber-300">
-                        {notFoundCount} not_found
-                      </span>
-                    ) : null}
-                    {skippedCount > 0 ? (
-                      <span className="inline-flex items-center gap-1 rounded border border-indigo-500/35 bg-indigo-500/15 px-2 py-0.5 text-indigo-300">
-                        <Coins className="h-3 w-3" />
-                        {skippedCount} cached skip{skippedCount === 1 ? "" : "s"}
-                      </span>
-                    ) : null}
-                  </div>
+              {/* Memoria negativa de intentos */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Memoria negativa de enriquecimiento
+                  </h3>
+                  {skippedCredits > 0 ? (
+                    <span className="font-mono text-[11px] text-indigo-300">
+                      {skippedCredits} créditos ahorrados
+                    </span>
+                  ) : null}
                 </div>
 
-                <div className="divide-y divide-[#1F2633]">
-                  {lead.attempts.length === 0 ? (
-                    <div className="px-4 py-4 text-xs text-slate-500">
-                      No enrichment attempts logged.
-                    </div>
-                  ) : (
-                    lead.attempts.map((attempt) => (
+                {lead.attempts.length === 0 ? (
+                  <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 text-xs text-slate-500">
+                    Sin intentos previos registrados.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#1C212E] rounded-xl border border-[#1C212E] bg-[#11141C]">
+                    {lead.attempts.map((attempt) => (
                       <div
                         key={attempt.id}
-                        className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                        className="flex items-center justify-between gap-3 px-4 py-3 text-xs"
                       >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-slate-200">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-mono font-medium text-slate-200">
                               {attempt.provider}
                             </span>
-                            <span className="text-slate-500">&rarr;</span>
-                            <span className="font-mono text-xs text-slate-300">
+                            <span className="text-slate-500">→</span>
+                            <span className="font-mono text-slate-400">
                               {attempt.fieldTarget}
                             </span>
-                            <AttemptOutcomeBadge outcome={attempt.outcome} />
+                            <AttemptOutcomePill outcome={attempt.outcome} />
                           </div>
-                          <p className="text-xs text-slate-400">{attempt.note}</p>
+                          <p className="mt-0.5 text-slate-400 truncate">
+                            {attempt.note}
+                          </p>
                         </div>
-                        <div className="flex items-center gap-3 font-mono text-[11px] text-slate-400 shrink-0">
-                          <span
-                            className={
-                              attempt.creditsCost === 0
-                                ? "text-emerald-400"
-                                : "text-slate-300"
-                            }
-                          >
-                            {attempt.creditsCost} cr
-                          </span>
-                          <span>{formatDateTime(attempt.attemptedAt)}</span>
-                        </div>
+                        <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                          {formatDateEs(attempt.attemptedAt)}
+                        </span>
                       </div>
-                    ))
-                  )}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
-              {/* 4. SDR Feedback Flags (if any) */}
-              {feedback.length > 0 ? (
-                <section className="rounded-xl border border-amber-500/30 bg-[#12161F] overflow-hidden">
-                  <div className="flex items-center gap-2 border-b border-[#1F2633] px-4 py-3">
-                    <ShieldAlert className="h-4 w-4 text-amber-400" />
-                    <h3 className="text-sm font-semibold text-slate-100">
-                      SDR Field Feedback
-                    </h3>
-                  </div>
-                  <div className="divide-y divide-[#1F2633]">
-                    {feedback.map((item) => (
-                      <div key={item.id} className="px-4 py-3 text-xs space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono font-semibold text-amber-300">
-                            {item.flagType}
+              {/* Feedback SDR & Historial breve */}
+              {feedback.length > 0 || auditLogs.length > 0 ? (
+                <section className="space-y-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Actividad reciente del registro
+                  </h3>
+                  <div className="divide-y divide-[#1C212E] rounded-xl border border-[#1C212E] bg-[#11141C]">
+                    {auditLogs.slice(0, 5).map((log) => (
+                      <div
+                        key={log.id}
+                        className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono text-[11px] text-indigo-300">
+                            {log.action}
                           </span>
-                          <span className="font-mono text-[11px] text-slate-500">
-                            {item.reportedBy} · {formatDateTime(item.createdAt)}
-                          </span>
+                          <p className="mt-0.5 text-slate-300 truncate">
+                            {log.summary}
+                          </p>
                         </div>
-                        <p className="text-slate-300">{item.note}</p>
+                        <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                          {formatDateEs(log.createdAt)}
+                        </span>
                       </div>
                     ))}
                   </div>
                 </section>
               ) : null}
+            </div>
+          ) : null}
 
-              {/* 5. Lead Audit History with Monospace Before/After Diffs */}
-              <section className="rounded-xl border border-[#1F2633] bg-[#12161F] overflow-hidden">
-                <div className="flex items-center justify-between border-b border-[#1F2633] px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    <History className="h-4 w-4 text-indigo-400" />
-                    <h3 className="text-sm font-semibold text-slate-100">
-                      Lead Audit History
-                    </h3>
+          {lead && activeTab === "senales" ? (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between rounded-xl border border-[#1C212E] bg-[#11141C] px-4 py-3 text-xs">
+                <span className="text-slate-400">Plataforma origen</span>
+                <span className="inline-flex items-center gap-1.5 font-mono text-slate-200">
+                  <Sparkles className="h-3.5 w-3.5 text-[#6366F1]" />
+                  {formatPlatformLabel(ai?.sourcePlatform ?? lead.sourcePlatform)}
+                  {typeof ai?.intentScore === "number" ? (
+                    <span className="ml-2 text-emerald-300">
+                      · Intención {ai.intentScore}/100
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+
+              {ai?.aiResearchSummary ? (
+                <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 space-y-1.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Resumen de investigación IA
                   </div>
-                  <span className="font-mono text-[11px] text-slate-400">
-                    {auditLogs.length} events
-                  </span>
+                  <p className="text-sm leading-relaxed text-slate-200">
+                    {ai.aiResearchSummary}
+                  </p>
                 </div>
+              ) : null}
 
-                <div className="divide-y divide-[#1F2633]">
-                  {auditLogs.length === 0 ? (
-                    <div className="px-4 py-4 text-xs text-slate-500">
-                      No audit logs found for this record.
-                    </div>
+              {ai?.aiIcebreaker ? (
+                <div className="rounded-xl border border-[#6366F1]/30 bg-[#11141C] p-4 space-y-1.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-indigo-300">
+                    Icebreaker sugerido
+                  </div>
+                  <p className="text-sm leading-relaxed text-slate-100">
+                    “{ai.aiIcebreaker}”
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 space-y-2">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Señales de compra
+                  </div>
+                  {ai?.buyingSignals?.length ? (
+                    <ul className="space-y-1.5 text-xs text-slate-300">
+                      {ai.buyingSignals.map((sig, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
+                          <span>{sig}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : lead.signalReason ? (
+                    <p className="text-xs text-slate-300">{lead.signalReason}</p>
                   ) : (
-                    auditLogs.map((entry) => (
-                      <div key={entry.id} className="px-4 py-3 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="rounded border border-[#1F2633] bg-[#0B0D12] px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
-                              {entry.action}
-                            </span>
-                            <span className="font-mono text-[11px] text-slate-400">
-                              {entry.actor}
-                            </span>
-                          </div>
-                          <span className="font-mono text-[11px] text-slate-500">
-                            {formatDateTime(entry.createdAt)}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-200">{entry.summary}</p>
-                        {entry.diff && Object.keys(entry.diff).length > 0 ? (
-                          <pre className="overflow-x-auto rounded-lg border border-[#1F2633] bg-[#0B0D12] p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
-                            {JSON.stringify(entry.diff, null, 2)}
-                          </pre>
-                        ) : null}
-                      </div>
-                    ))
+                    <p className="text-xs text-slate-500">Sin señales detectadas.</p>
                   )}
                 </div>
-              </section>
-            </>
+
+                <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 space-y-2">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Puntos de dolor
+                  </div>
+                  {ai?.painPoints?.length ? (
+                    <ul className="space-y-1.5 text-xs text-slate-300">
+                      {ai.painPoints.map((pain, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0" />
+                          <span>{pain}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-slate-500">No especificados.</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 space-y-2">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Stack tecnológico
+                  </div>
+                  {ai?.techStack?.length ? (
+                    <div className="flex flex-wrap gap-2">
+                      {ai.techStack.map((tech) => (
+                        <span
+                          key={tech}
+                          className="rounded-md border border-[#1C212E] bg-[#090B10] px-2.5 py-1 font-mono text-[11px] text-slate-300"
+                        >
+                          {tech}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">Sin stack registrado.</p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 space-y-2">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                    Ángulo recomendado
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-300">
+                    {ai?.recommendedAngle ?? "Contacto directo con enfoque consultivo."}
+                  </p>
+                </div>
+              </div>
+
+              {/* Nota compilada en vivo para el CRM */}
+              <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-200">
+                      Nota para el CRM
+                    </span>
+                    <CrmTargetBadge target={selectedCrm} />
+                  </div>
+                  {crmBundle?.noteBody ? (
+                    <button
+                      type="button"
+                      onClick={() => copyText("note", crmBundle.noteBody)}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {copiedKey === "note" ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-400" />
+                          Copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          Copiar nota
+                        </>
+                      )}
+                    </button>
+                  ) : null}
+                </div>
+                {crmBundle ? (
+                  <pre className="max-h-60 overflow-auto rounded-lg border border-[#1C212E] bg-[#090B10] p-3.5 font-mono text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap">
+                    {crmBundle.noteBody}
+                  </pre>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Generando vista previa de nota para el CRM...
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {lead && activeTab === "crm" ? (
+            <div className="space-y-5">
+              {/* Selector CRM + Botón Promover */}
+              <div className="flex flex-col gap-3 rounded-xl border border-[#1C212E] bg-[#11141C] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-slate-300">
+                    Destino CRM
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CRM_OPTIONS.map((crm) => (
+                      <button
+                        key={crm}
+                        type="button"
+                        onClick={() => handleCrmChange(crm)}
+                        className={`rounded-md border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                          selectedCrm === crm
+                            ? "border-[#6366F1] bg-[#6366F1]/15 text-indigo-200"
+                            : "border-[#1C212E] bg-[#090B10] text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        {CRM_LABELS[crm].label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handlePromote}
+                  disabled={promoting}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#6366F1] px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <Rocket className="h-3.5 w-3.5" />
+                  {promoting ? "Promoviendo..." : "Promover al CRM"}
+                </button>
+              </div>
+
+              {crmBundle?.schemaWarnings?.length ? (
+                <div className="rounded-xl border border-amber-500/35 bg-[#11141C] p-3.5 space-y-1 text-xs text-amber-300">
+                  <div className="font-medium">Advertencias del esquema CRM:</div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-amber-200/90">
+                    {crmBundle.schemaWarnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {/* Propiedades mapeadas */}
+              <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Propiedades mapeadas ({CRM_LABELS[selectedCrm].label})
+                  </h3>
+                  {crmBundle ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          "mapped",
+                          JSON.stringify(crmBundle.mappedFields, null, 2)
+                        )
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {copiedKey === "mapped" ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-400" />
+                          Copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          Copiar JSON
+                        </>
+                      )}
+                    </button>
+                  ) : null}
+                </div>
+                <pre className="max-h-56 overflow-auto rounded-lg border border-[#1C212E] bg-[#090B10] p-3.5 font-mono text-[11px] text-slate-300">
+                  {crmBundle
+                    ? JSON.stringify(crmBundle.mappedFields, null, 2)
+                    : "Cargando propiedades..."}
+                </pre>
+              </div>
+
+              {/* Peticiones multi-paso Contacto + Nota */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Secuencia API Contacto + Nota IA
+                </h3>
+                {crmBundle?.requests?.length ? (
+                  crmBundle.requests.map((req) => (
+                    <div
+                      key={req.step}
+                      className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-mono text-[#6366F1]">
+                            Paso {req.step}
+                          </span>
+                          <span className="font-medium text-slate-200">
+                            {req.label}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyText(
+                              `step-${req.step}`,
+                              JSON.stringify(req, null, 2)
+                            )
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                        >
+                          {copiedKey === `step-${req.step}` ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-400" />
+                              Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              Copiar
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <div className="rounded-md border border-[#1C212E] bg-[#090B10] px-3 py-1.5 font-mono text-[11px] text-slate-300">
+                        <span className="text-emerald-400">{req.method}</span>{" "}
+                        {req.endpoint}
+                      </div>
+                      <pre className="max-h-52 overflow-auto rounded-lg border border-[#1C212E] bg-[#090B10] p-3 font-mono text-[11px] text-slate-300">
+                        {JSON.stringify(req.body, null, 2)}
+                      </pre>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-xl border border-[#1C212E] bg-[#11141C] p-4 text-xs text-slate-500">
+                    Sin secuencia de peticiones disponible.
+                  </div>
+                )}
+              </div>
+            </div>
           ) : null}
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

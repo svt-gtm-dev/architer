@@ -40,6 +40,7 @@ export async function POST(
     return NextResponse.json({
       lead: result.lead,
       crmPayload: result.crmPayload,
+      crmBundle: result.crmBundle,
       targetCrm: result.targetCrm,
       auditEntry: result.auditEntry,
     });

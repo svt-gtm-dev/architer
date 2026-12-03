@@ -1,11 +1,13 @@
 import type {
   AuditLogEntry,
+  CrmTarget,
   EnrichmentAttempt,
   GovernanceRuleConfig,
   SdrFeedback,
   StagedLead,
   SuppressionEntry,
 } from "@/types/architer";
+import { DEFAULT_CRM_CONTRACTS } from "@/lib/governance/crm-builders";
 import { evaluatePromotionGates } from "@/lib/governance/gate-engine";
 
 export const DEFAULT_WORKSPACE_ID = "11111111-1111-4111-8111-111111111101";
@@ -27,6 +29,7 @@ export const DEFAULT_GOVERNANCE_RULES: GovernanceRuleConfig = {
     linkedinUrl: "never_overwrite_blank",
     companyDomain: "source_priority",
   },
+  crmSchemaContract: DEFAULT_CRM_CONTRACTS.hubspot,
 };
 
 function daysAgo(days: number, now: Date): string {
@@ -42,7 +45,7 @@ export interface DemoStoreState {
   promotions: Array<{
     id: string;
     leadId: string;
-    crmTarget: "hubspot" | "salesforce" | "attio";
+    crmTarget: CrmTarget;
     payloadSnapshot: Record<string, unknown>;
     promotedBy: string;
     promotedAt: string;
@@ -53,6 +56,15 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
   const rules: GovernanceRuleConfig = {
     ...DEFAULT_GOVERNANCE_RULES,
     fieldPolicies: { ...DEFAULT_GOVERNANCE_RULES.fieldPolicies },
+    crmSchemaContract: DEFAULT_GOVERNANCE_RULES.crmSchemaContract
+      ? {
+          ...DEFAULT_GOVERNANCE_RULES.crmSchemaContract,
+          fieldMappings: DEFAULT_GOVERNANCE_RULES.crmSchemaContract.fieldMappings.map((m) => ({
+            ...m,
+          })),
+          noteConfig: { ...DEFAULT_GOVERNANCE_RULES.crmSchemaContract.noteConfig },
+        }
+      : DEFAULT_CRM_CONTRACTS.hubspot,
   };
 
   const suppressionEntries: SuppressionEntry[] = [
@@ -172,6 +184,31 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       ],
       gateResults: [],
       signalReason: "Hiring 2 Senior GTM Engineers (Greenhouse signal)",
+      sourcePlatform: "clay",
+      aiContext: {
+        sourcePlatform: "clay",
+        aiResearchSummary:
+          "Lattice está escalando su equipo de ingeniería GTM con dos vacantes activas para automatizar enriquecimiento en cascada y gobernanza antes de sincronizar con HubSpot.",
+        aiIcebreaker:
+          "Vi en Greenhouse que están sumando 2 Senior GTM Engineers en Lattice; justo ahí suele aparecer la fricción entre waterfalls de Clay y campos verificados por SDRs.",
+        buyingSignals: [
+          "2 vacantes activas de Senior GTM Engineer en Greenhouse",
+          "Expansión de automatizaciones RevOps sobre HubSpot Enterprise",
+          "Incremento de tráfico en flujos de inbound scoring",
+        ],
+        painPoints: [
+          "Sobrescritura de teléfonos directos verificados por SDRs",
+          "Falta de memoria negativa para evitar re-consultar proveedores sin cobertura",
+        ],
+        techStack: ["HubSpot", "Clay", "Snowflake", "LeadMagic", "Gong"],
+        intentScore: 94,
+        recommendedAngle:
+          "Protección de campos bloqueados por humanos y staging previo antes de crear contactos en HubSpot.",
+        enigmaSignals: {
+          estimated_headcount_growth_yoy: 18,
+          gtm_open_roles: 4,
+        },
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(14, now),
@@ -230,6 +267,26 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       ],
       gateResults: [],
       signalReason: "Expanded outbound data engineering team (+4 roles)",
+      sourcePlatform: "common_room",
+      aiContext: {
+        sourcePlatform: "common_room",
+        aiResearchSummary:
+          "Ramp centraliza señales de producto y comunidad en Common Room para alimentar su máquina outbound dirigida a líderes de ingeniería de crecimiento.",
+        aiIcebreaker:
+          "Jordan, notamos cómo están conectando señales de ingeniería de producto con flujos outbound técnicos en Ramp.",
+        buyingSignals: [
+          "Expansión del equipo de ingeniería de datos outbound (+4 vacantes)",
+          "Actividad en comunidad técnica RevOps",
+        ],
+        painPoints: [
+          "Ruido de cuentas con señales PLG que aún no cumplen umbrales de confianza",
+          "Normalización inconsistente de títulos técnicos hacia buyer personas",
+        ],
+        techStack: ["Common Room", "HubSpot", "FullEnrich", "Segment"],
+        intentScore: 89,
+        recommendedAngle:
+          "Convertir señales técnicas en registros gobernados con contexto IA adjunto en notas del CRM.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(11, now),
@@ -278,6 +335,27 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "Replaced VP Sales; consolidating CRM enrichment stack",
+      sourcePlatform: "lemlist",
+      aiContext: {
+        sourcePlatform: "lemlist",
+        aiResearchSummary:
+          "Vanta renovó liderazgo comercial y evalúa consolidar secuencias multicanal en lemlist sin contaminar su instancia principal de HubSpot con datos no verificados.",
+        aiIcebreaker:
+          "Priya, con la transición de liderazgo en ventas en Vanta, normalmente el mayor reto es escalar secuencias en lemlist sin ensuciar el CRM.",
+        buyingSignals: [
+          "Cambio reciente en dirección de ventas (nuevo VP Sales)",
+          "Evaluación activa de stack outbound multicanal",
+          "Teléfono móvil directo confirmado en llamada en vivo por SDR",
+        ],
+        painPoints: [
+          "Sincronizaciones automáticas de Apollo pisando móviles verificados por SDRs",
+          "Falta de trazabilidad sobre qué proveedor aportó cada dato en el CRM",
+        ],
+        techStack: ["HubSpot", "lemlist", "Prospeo", "Gong"],
+        intentScore: 97,
+        recommendedAngle:
+          "Auditar linaje campo por campo y blindar móviles confirmados por SDRs antes de sincronizar campañas outbound.",
+      },
       crmTarget: "hubspot",
       promotedAt: daysAgo(3, now),
       createdAt: daysAgo(10, now),
@@ -325,6 +403,32 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "Expanded EMEA SDR pod (+12 seats)",
+      sourcePlatform: "enigma",
+      aiContext: {
+        sourcePlatform: "enigma",
+        aiResearchSummary:
+          "PostHog amplió su equipo SDR en EMEA (+12 plazas) y muestra fuerte tracción comercial según señales operativas detectadas por Enigma.",
+        aiIcebreaker:
+          "Henrik, con la expansión de 12 nuevos SDRs en EMEA en PostHog, mantener la frescura de datos en Salesforce es crítico.",
+        buyingSignals: [
+          "Expansión de pod SDR en EMEA (+12 asientos)",
+          "Crecimiento interanual sostenido reportado por Enigma",
+        ],
+        painPoints: [
+          "Decaimiento temporal de registros promovidos a Salesforce tras 45 días",
+          "Falta de contexto operativo en las notas del Lead en Salesforce",
+        ],
+        techStack: ["Salesforce", "Enigma", "Outreach", "Snowflake"],
+        intentScore: 82,
+        recommendedAngle:
+          "Inyectar señales de crecimiento de Enigma en ContentNote de Salesforce y programar re-verificación antes del umbral de 90 días.",
+        enigmaSignals: {
+          monthly_card_volume_usd: 4200000,
+          yoy_revenue_growth_pct: 34,
+          operating_locations: 7,
+          kyb_verification_tier: "tier_1_verified",
+        },
+      },
       crmTarget: "salesforce",
       promotedAt: daysAgo(49, now),
       createdAt: daysAgo(55, now),
@@ -372,6 +476,21 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "G2 Enterprise intent surge + RevOps leadership hire",
+      sourcePlatform: "clay",
+      aiContext: {
+        sourcePlatform: "clay",
+        aiResearchSummary:
+          "Gong registró un pico de intención en G2 Enterprise junto con nuevas contrataciones en liderazgo de Revenue Operations.",
+        aiIcebreaker:
+          "Rachel, vimos el crecimiento de RevOps en Gong y cómo están orquestando señales de G2 antes de enrutarlas a CRM.",
+        buyingSignals: [
+          "Pico de intención G2 Enterprise",
+          "Contratación de liderazgo en Revenue Strategy",
+        ],
+        techStack: ["Clay", "HubSpot", "Gong", "Snowflake"],
+        intentScore: 92,
+        recommendedAngle: "Sincronizar intención G2 en Nota IA sin crear propiedades extra.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(8, now),
@@ -411,6 +530,18 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "Launched PLG-to-Enterprise outbound motion",
+      sourcePlatform: "amplemarket",
+      aiContext: {
+        sourcePlatform: "amplemarket",
+        aiResearchSummary:
+          "Loom lanzó un movimiento outbound PLG-to-Enterprise dirigido por Demand Gen; el registro supera los 45 días y entra en fase de envejecimiento.",
+        aiIcebreaker:
+          "Devon, en la transición de PLG a Enterprise en Loom es clave mantener frescos los contactos antes de escalar outbound.",
+        buyingSignals: ["Lanzamiento de estrategia PLG-to-Enterprise"],
+        techStack: ["Amplemarket", "HubSpot", "Prospeo"],
+        intentScore: 78,
+        recommendedAngle: "Re-verificar datos antes de cumplir TTL de 90 días.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(60, now),
@@ -450,6 +581,18 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "Doubling enterprise BDR headcount in Q4",
+      sourcePlatform: "apollo",
+      aiContext: {
+        sourcePlatform: "apollo",
+        aiResearchSummary:
+          "Vercel está duplicando su equipo BDR enterprise en Q4 y promueve leads limpios hacia Attio con notas Markdown automatizadas.",
+        aiIcebreaker:
+          "Liam, al duplicar el equipo BDR enterprise en Vercel, el mayor cuello de botella suele ser la calidad del teléfono directo en Attio.",
+        buyingSignals: ["Duplicación de headcount BDR enterprise en Q4"],
+        techStack: ["Attio", "Apollo", "Clay", "Prospeo"],
+        intentScore: 90,
+        recommendedAngle: "Promover registros validados a Attio con notas Markdown de contexto.",
+      },
       crmTarget: "attio",
       promotedAt: daysAgo(9, now),
       createdAt: daysAgo(15, now),
@@ -520,6 +663,30 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       ],
       gateResults: [],
       signalReason: "Visited pricing page 3x in 48h",
+      sourcePlatform: "common_room",
+      aiContext: {
+        sourcePlatform: "common_room",
+        aiResearchSummary:
+          "VervePay registró 3 visitas de alta intención en la página de precios en 48 horas, pero el dominio usa catch-all y el teléfono capturado corresponde a un conmutador.",
+        aiIcebreaker:
+          "Camila, vimos interés reciente de VervePay en automatizar sistemas GTM; estamos validando canales directos antes de enviar documentación técnica.",
+        buyingSignals: [
+          "3 visitas a página de precios en últimas 48 horas",
+          "Evaluación activa de arquitectura RevOps en fintech de pagos",
+        ],
+        painPoints: [
+          "Dominio catch-all impide confirmar entregabilidad SMTP estándar",
+          "Línea telefónica actual es centralita general (score 38/100)",
+        ],
+        techStack: ["Common Room", "HubSpot", "Findymail", "Stripe"],
+        intentScore: 76,
+        recommendedAngle:
+          "Retener en cuarentena sin gastar asientos CRM hasta obtener verificación secundaria o móvil directo.",
+        enigmaSignals: {
+          merchant_segment: "B2B Payments",
+          yoy_revenue_growth_pct: 27,
+        },
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(9, now),
@@ -570,6 +737,26 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       ],
       gateResults: [],
       signalReason: "Imported from LinkedIn event attendee scrape",
+      sourcePlatform: "trigify",
+      aiContext: {
+        sourcePlatform: "trigify",
+        aiResearchSummary:
+          "Lead capturado vía Trigify por interacción social en evento logístico de LinkedIn; requiere normalización de cargo creativo y reemplazo de teléfono desconectado.",
+        aiIcebreaker:
+          "Trevor, vi tu participación en el hilo sobre automatización comercial en logística; ¿cómo están estandarizando sus listas de eventos?",
+        buyingSignals: [
+          "Interacción en evento B2B de logística capturada por Trigify",
+          "Email corporativo verificado y activo",
+        ],
+        painPoints: [
+          "Cargo no estándar en LinkedIn bloquea enrutamiento por seniority",
+          "Número telefónico marcado como dead_number por SDR",
+        ],
+        techStack: ["Trigify", "Pipedrive", "LinkedIn Sales Navigator"],
+        intentScore: 61,
+        recommendedAngle:
+          "Normalizar cargo mediante reglas IA y re-enriquecer teléfono directo antes de habilitar secuencia de llamadas.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(15, now),
@@ -621,6 +808,26 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       ],
       gateResults: [],
       signalReason: "Technographic signal: added Snowflake + dbt",
+      sourcePlatform: "apollo",
+      aiContext: {
+        sourcePlatform: "apollo",
+        aiResearchSummary:
+          "KinetixData incorporó Snowflake y dbt recientemente en su stack analítico en Alemania; el lead permanece en cuarentena mientras finaliza la verificación de email, dominio y teléfono.",
+        aiIcebreaker:
+          "Sofia, vimos que KinetixData acaba de sumar Snowflake y dbt; ¿cómo gobiernan hoy la calidad de datos antes de activar pipelines?",
+        buyingSignals: [
+          "Adopción tecnográfica reciente de Snowflake y dbt",
+          "Cargo VP Data & Analytics alineado con ICP de gobernanza de datos",
+        ],
+        painPoints: [
+          "Email aún sin verificación SMTP definitiva",
+          "Límite de tasa 429 en búsqueda de móvil alemán vía Kaspr",
+        ],
+        techStack: ["Apollo", "Snowflake", "dbt", "Kaspr", "Attio"],
+        intentScore: 74,
+        recommendedAngle:
+          "Completar verificación de email europeo, dominio y teléfono en cascada antes de promover a Attio.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(2, now),
@@ -681,6 +888,17 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       ],
       gateResults: [],
       signalReason: "Launched Postgres vector benchmark post",
+      sourcePlatform: "rb2b",
+      aiContext: {
+        sourcePlatform: "rb2b",
+        aiResearchSummary:
+          "Mateo visitó páginas técnicas tras publicar benchmark de vectores en Postgres; retenido en cuarentena porque el teléfono cayó en centralita (41/100).",
+        buyingSignals: ["Visita web identificada por RB2B", "Publicación técnica reciente"],
+        painPoints: ["Línea directa no disponible; fallback a centralita HQ"],
+        techStack: ["RB2B", "Apollo", "Cognism", "HubSpot"],
+        intentScore: 75,
+        recommendedAngle: "Evitar re-consultar Cognism dentro de ventana de memoria negativa.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(10, now),
@@ -720,6 +938,25 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "Held in Architer staging as Not-Now list (saved HubSpot contact slot)",
+      sourcePlatform: "apollo",
+      aiContext: {
+        sourcePlatform: "apollo",
+        aiResearchSummary:
+          "Contacto importado desde Apollo hace 118 días; permanece retenido en staging sin consumir cupo de contactos en HubSpot tras alerta SDR de posible cambio de rol.",
+        aiIcebreaker:
+          "Hannah, seguimos el crecimiento comercial de BeaconBio; queríamos confirmar quién lidera ahora operaciones comerciales tras tu transición.",
+        buyingSignals: [
+          "Cuenta objetivo en biotecnología comercial",
+          "Retención preventiva en staging ahorró costo de asiento en HubSpot",
+        ],
+        painPoints: [
+          "Datos vencidos (>90 días TTL) con posible salida de la empresa",
+        ],
+        techStack: ["Apollo", "HubSpot", "Veeva"],
+        intentScore: 45,
+        recommendedAngle:
+          "Ejecutar re-verificación de empleo en LinkedIn antes de reactivar o promover al CRM.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(120, now),
@@ -761,6 +998,17 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       ],
       gateResults: [],
       signalReason: "Exceeds 90d freshness TTL; requires re-verification before dial",
+      sourcePlatform: "cargo",
+      aiContext: {
+        sourcePlatform: "cargo",
+        aiResearchSummary:
+          "Registro de Rippling vencido por superar TTL de 90 días (142 días); en cola para cascada de re-verificación antes de marcar.",
+        buyingSignals: ["Cuenta target GTM Engineering"],
+        painPoints: ["Frescura expirada (>90 días)"],
+        techStack: ["Cargo", "Apollo", "Salesforce"],
+        intentScore: 50,
+        recommendedAngle: "Re-verificar empleo y email antes de promover a Salesforce.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(145, now),
@@ -791,6 +1039,25 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "Clay webhook ingested from G2 intent feed; blocked before AI SDR sequence",
+      sourcePlatform: "clay",
+      aiContext: {
+        sourcePlatform: "clay",
+        aiResearchSummary:
+          "Webhook de Clay originado por intención en G2, bloqueado automáticamente por la guarda de supresión al coincidir el dominio linear.app con un cliente activo.",
+        aiIcebreaker:
+          "No contactar vía outbound frío: cuenta activa en cartera de clientes (redirigir señal de G2 a Customer Success).",
+        buyingSignals: [
+          "Señal de comparación en categoría G2 capturada vía Clay",
+          "Colisión detectada contra lista de clientes activos",
+        ],
+        painPoints: [
+          "Riesgo de contactar en frío a clientes existentes desde secuencias AI SDR",
+        ],
+        techStack: ["Clay", "HubSpot", "G2"],
+        intentScore: 91,
+        recommendedAngle:
+          "Bloquear promoción outbound y derivar alerta de expansión al Account Manager.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(3, now),
@@ -821,6 +1088,22 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "Re-submitted via webinar import; deduplicated and suppressed",
+      sourcePlatform: "instantly",
+      aiContext: {
+        sourcePlatform: "instantly",
+        aiResearchSummary:
+          "Registro reingresado desde lista de webinar e Instantly, deduplicado y bloqueado automáticamente por registro previo de opt-out en secuencias.",
+        aiIcebreaker:
+          "No contactar: baja voluntaria registrada previamente en campaña outbound.",
+        buyingSignals: ["Reingreso por importación de webinar de demanda"],
+        painPoints: [
+          "Riesgo de incumplimiento por re-enrolamiento tras opt-out en Instantly/Smartlead",
+        ],
+        techStack: ["Instantly", "Smartlead", "Attio"],
+        intentScore: 40,
+        recommendedAngle:
+          "Mantener en estado suppressed y auditar bloqueo para cumplimiento.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(20, now),
@@ -880,6 +1163,18 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       ],
       gateResults: [],
       signalReason: "Config conference sponsorship spike + ABM hiring",
+      sourcePlatform: "lusha",
+      aiContext: {
+        sourcePlatform: "lusha",
+        aiResearchSummary:
+          "Figma incrementó inversión en eventos ABM y contratación de Field Marketing; el teléfono directo está bloqueado por SDR y protegido frente a sobrescrituras.",
+        aiIcebreaker:
+          "Claire, vimos el despliegue de Figma en Config y las nuevas iniciativas de Field Marketing.",
+        buyingSignals: ["Pico de patrocinios en conferencias y contratación ABM"],
+        techStack: ["Lusha", "HubSpot", "Clay"],
+        intentScore: 93,
+        recommendedAngle: "Sincronizar con HubSpot respetando el bloqueo humano sobre teléfono y email.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(7, now),
@@ -910,6 +1205,17 @@ export function createSeedState(now: Date = new Date()): DemoStoreState {
       attempts: [],
       gateResults: [],
       signalReason: "Not-Now tier lead parked in staging for Q1 re-verification",
+      sourcePlatform: "smartlead",
+      aiContext: {
+        sourcePlatform: "smartlead",
+        aiResearchSummary:
+          "Lead de Notion estacionado en staging hace 127 días como lista Not-Now para ahorrar cupo en HubSpot hasta Q1.",
+        buyingSignals: ["Interés previo en secuencia Smartlead"],
+        painPoints: ["Caducidad temporal >90 días"],
+        techStack: ["Smartlead", "HubSpot"],
+        intentScore: 42,
+        recommendedAngle: "Re-evaluar frescura en Q1 antes de promover.",
+      },
       crmTarget: null,
       promotedAt: null,
       createdAt: daysAgo(130, now),

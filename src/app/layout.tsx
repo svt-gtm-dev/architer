@@ -15,9 +15,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Architer — GTM Lead Staging & Governance DB",
+  title: "Architer — Gobernanza de Leads AI-Native",
   description:
-    "Upstream B2B lead staging database with field-level provenance, overwrite protection, negative enrichment memory, and CRM promotion gates.",
+    "Base de staging y gobernanza de leads B2B previa al CRM con trazabilidad por campo, bloqueos humanos, señales IA y contratos multi-CRM.",
 };
 
 export default function RootLayout({
@@ -27,10 +27,10 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="es"
       className={`dark ${inter.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-screen bg-[#0B0D12] text-slate-100 antialiased selection:bg-[#6366F1]/30 selection:text-indigo-100">
+      <body className="min-h-screen bg-[#090B10] text-slate-100 antialiased selection:bg-[#6366F1]/30 selection:text-indigo-100">
         {children}
       </body>
     </html>

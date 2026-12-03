@@ -34,7 +34,86 @@ export type OverwritePolicy =
   | "highest_confidence"
   | "source_priority";
 
-export type CrmTarget = "hubspot" | "salesforce" | "attio";
+export type CrmTarget =
+  | "hubspot"
+  | "salesforce"
+  | "pipedrive"
+  | "attio"
+  | "zoho";
+
+export type ProspectingCategory =
+  | "enrichment_ai"
+  | "b2b_database"
+  | "outbound_ai"
+  | "buying_signals";
+
+export interface ProspectingPlatformInfo {
+  id: string;
+  name: string;
+  category: ProspectingCategory;
+  tagline: string;
+  aiFields: string[];
+  typicalPayloadKeys: string[];
+  samplePayload: Record<string, unknown>;
+}
+
+export interface AiProspectingContext {
+  sourcePlatform?: string;
+  aiResearchSummary?: string;
+  aiIcebreaker?: string;
+  buyingSignals?: string[];
+  painPoints?: string[];
+  techStack?: string[];
+  intentScore?: number;
+  recommendedAngle?: string;
+  enigmaSignals?: Record<string, string | number>;
+  rawExtraFields?: Record<string, unknown>;
+}
+
+export interface CrmFieldMapping {
+  architerField: string;
+  crmProperty: string;
+  required: boolean;
+  defaultValue?: string;
+  allowedValues?: string[];
+}
+
+export interface CrmNoteConfig {
+  enabled: boolean;
+  titleTemplate: string;
+  includeAiSummary: boolean;
+  includeIcebreaker: boolean;
+  includeSignals: boolean;
+  includeTechStack: boolean;
+  includeProvenance: boolean;
+  includeRawExtraFields: boolean;
+}
+
+export interface CrmSchemaContract {
+  crm: CrmTarget;
+  objectType: string;
+  fieldMappings: CrmFieldMapping[];
+  noteConfig: CrmNoteConfig;
+}
+
+export interface CrmApiRequestStep {
+  step: number;
+  label: string;
+  method: "POST" | "PATCH";
+  endpoint: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+}
+
+export interface CrmSyncBundle {
+  crm: CrmTarget;
+  mappedFields: Record<string, unknown>;
+  noteTitle: string;
+  noteFormat: "html" | "markdown" | "text";
+  noteBody: string;
+  requests: CrmApiRequestStep[];
+  schemaWarnings: string[];
+}
 
 export interface FieldProvenance {
   field: string;
@@ -97,6 +176,9 @@ export interface StagedLead {
   attempts: EnrichmentAttempt[];
   gateResults: GateCheckResult[];
   signalReason?: string;
+  sourcePlatform?: string | null;
+  aiContext?: AiProspectingContext;
+  crmMappedFields?: Record<string, unknown>;
   crmTarget?: CrmTarget | null;
   promotedAt?: string | null;
   createdAt: string;
@@ -114,6 +196,7 @@ export interface GovernanceRuleConfig {
   requireNormalizedTitle: boolean;
   targetCrm: CrmTarget;
   fieldPolicies: Record<string, OverwritePolicy>;
+  crmSchemaContract?: CrmSchemaContract;
 }
 
 export type SuppressionMatchType = "domain" | "email";
@@ -190,8 +273,11 @@ export interface IngestLeadInput {
   linkedinUrl?: string | null;
   confidenceScore?: number;
   source: string;
+  platform?: string;
   verifiedAt?: string;
   signalReason?: string;
+  aiContext?: AiProspectingContext;
+  rawPayload?: Record<string, unknown>;
   fieldConfidences?: Record<string, number>;
   attempts?: Array<Omit<EnrichmentAttempt, "id" | "leadId">>;
 }
