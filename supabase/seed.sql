@@ -89,8 +89,16 @@ values
     'bounced.exec@oldcorp.io',
     'hard_bounce',
     'instantly_bounce_webhook'
+  ),
+  (
+    '33333333-3333-4333-8333-333333333305',
+    '11111111-1111-4111-8111-111111111101',
+    'domain',
+    'acme-customer.io',
+    'existing_customer',
+    'hubspot_active_accounts'
   )
-on conflict (workspace_id, match_type, match_value) do nothing;
+on conflict do nothing;
 
 -- ---------------------------------------------------------------------------
 -- 3. Staged Leads (Across crm_ready, promoted, quarantined, stale, suppressed, staged)
@@ -129,7 +137,7 @@ values
     'Elena',
     'Rostova',
     'Elena Rostova',
-    'elena.rostova@metricpulse.io',
+    'elena.rostova@lattice.com',
     'verified',
     '+1-415-890-4412',
     96,
@@ -137,8 +145,8 @@ values
     'VP Revenue Operations',
     'vp',
     'revenue_gtm',
-    'MetricPulse',
-    'metricpulse.io',
+    'Lattice',
+    'lattice.com',
     'https://linkedin.com/in/elena-rostova-revops',
     94,
     'crm_ready',
@@ -439,7 +447,7 @@ values
     null,
     null
   )
-on conflict (id) do nothing;
+on conflict do nothing;
 
 -- ---------------------------------------------------------------------------
 -- 4. Field Provenance (Includes Human-Locked Direct Dials)
@@ -475,7 +483,7 @@ values
     '11111111-1111-4111-8111-111111111101',
     '44444444-4444-4444-8444-444444444401',
     'email',
-    'elena.rostova@metricpulse.io',
+    'elena.rostova@lattice.com',
     'clay_leadmagic',
     95,
     now() - interval '6 days',
@@ -817,7 +825,7 @@ values
     '99999999-9999-4999-8999-999999999907',
     '11111111-1111-4111-8111-111111111101',
     '44444444-4444-4444-8444-444444444401',
-    'elena.rostova@metricpulse.io',
+    'elena.rostova@lattice.com',
     'gate_evaluated',
     'architer_gate_engine',
     'Evaluated promotion gates for Elena Rostova: 6/6 passed -> crm_ready.',

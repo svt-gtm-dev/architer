@@ -774,19 +774,22 @@ export async function promoteLead(
   if (isSupabaseConfigured() && workspaceId) {
     await upsertLeadInSupabase(workspaceId, promotedLead);
     await insertAuditLogsInSupabase(workspaceId, [auditEntry]);
-    const client = getSupabaseServerClient();
+    const client = await getSupabaseServerClient();
     if (client) {
-      await client.from("crm_promotions").insert({
+      const { error: promoErr } = await client.from("crm_promotions").insert({
         id: makeUuid(),
         workspace_id: workspaceId,
         lead_id: promotedLead.id,
         crm_target: targetCrm,
         promotion_status: "succeeded",
         payload_snapshot: crmPayload,
-        gate_snapshot: evalRes.gateResults,
-        promoted_by: actor,
+        gate_snapshot: Array.isArray(evalRes.gateResults)
+          ? evalRes.gateResults
+          : [],
+        promoted_by: actor.trim() || "revops_admin",
         promoted_at: nowIso,
       });
+      if (promoErr) throw promoErr;
     }
   } else {
     auditLogs.unshift(auditEntry);
@@ -958,7 +961,9 @@ export async function submitSdrFeedback(
       existingLead.companyDomain ??
       existingLead.email ??
       ""
-    ).toLowerCase();
+    )
+      .trim()
+      .toLowerCase();
 
     if (matchValue) {
       const existingSup = suppressionEntries.find(
@@ -976,19 +981,24 @@ export async function submitSdrFeedback(
         suppressionEntries.unshift(suppressionAdded);
 
         if (isSupabaseConfigured() && workspaceId) {
-          const client = getSupabaseServerClient();
-          await client?.from("suppression_entries").upsert(
-            {
-              id: suppressionAdded.id,
-              workspace_id: workspaceId,
-              match_type: suppressionAdded.matchType,
-              match_value: suppressionAdded.matchValue,
-              reason: suppressionAdded.reason,
-              source: suppressionAdded.source,
-              created_at: suppressionAdded.createdAt,
-            },
-            { onConflict: "workspace_id,match_type,match_value" }
-          );
+          const client = await getSupabaseServerClient();
+          if (client) {
+            const { error: supErr } = await client
+              .from("suppression_entries")
+              .upsert(
+                {
+                  id: suppressionAdded.id,
+                  workspace_id: workspaceId,
+                  match_type: suppressionAdded.matchType,
+                  match_value: suppressionAdded.matchValue,
+                  reason: suppressionAdded.reason,
+                  source: suppressionAdded.source,
+                  created_at: suppressionAdded.createdAt,
+                },
+                { onConflict: "workspace_id,match_type,match_value" }
+              );
+            if (supErr) throw supErr;
+          }
         }
       }
     }
@@ -1100,17 +1110,21 @@ export async function submitSdrFeedback(
   if (isSupabaseConfigured() && workspaceId) {
     await upsertLeadInSupabase(workspaceId, nextLead);
     await insertAuditLogsInSupabase(workspaceId, [auditEntry, ...extraAuditEntries]);
-    const client = getSupabaseServerClient();
-    await client?.from("sdr_feedback").insert({
-      id: fbEntry.id,
-      workspace_id: workspaceId,
-      lead_id: fbEntry.leadId,
-      flag_type: fbEntry.flagType,
-      note: fbEntry.note,
-      reported_by: fbEntry.reportedBy,
-      resolved: fbEntry.resolved,
-      created_at: fbEntry.createdAt,
-    });
+    const client = await getSupabaseServerClient();
+    if (client) {
+      const { error: fbErr } = await client.from("sdr_feedback").insert({
+        id: fbEntry.id,
+        workspace_id: workspaceId,
+        lead_id: fbEntry.leadId,
+        flag_type: fbEntry.flagType,
+        note: fbEntry.note,
+        reported_by: fbEntry.reportedBy.trim() || "SDR Rep",
+        resolved: fbEntry.resolved,
+        resolved_at: fbEntry.resolved ? nowIso : null,
+        created_at: fbEntry.createdAt,
+      });
+      if (fbErr) throw fbErr;
+    }
   } else {
     auditLogs.unshift(...extraAuditEntries, auditEntry);
   }
@@ -1161,23 +1175,38 @@ export async function updateGovernanceRules(
   });
 
   if (isSupabaseConfigured() && workspaceId) {
-    const client = getSupabaseServerClient();
+    const client = await getSupabaseServerClient();
     if (client) {
-      await client
+      const maxFreshnessDays = Math.max(1, Math.round(nextRules.maxFreshnessDays));
+      const agingThresholdDays = Math.max(
+        1,
+        Math.min(maxFreshnessDays, Math.round(nextRules.agingThresholdDays))
+      );
+      const { error: rulesErr } = await client
         .from("governance_rules")
-        .update({
-          require_verified_email: nextRules.requireVerifiedEmail,
-          block_catch_all_emails: nextRules.blockCatchAllEmails,
-          min_phone_score: nextRules.minPhoneScore,
-          min_confidence_score: nextRules.minConfidenceScore,
-          max_freshness_days: nextRules.maxFreshnessDays,
-          aging_threshold_days: nextRules.agingThresholdDays,
-          block_suppressed_domains: nextRules.blockSuppressedDomains,
-          require_normalized_title: nextRules.requireNormalizedTitle,
-          target_crm: nextRules.targetCrm,
-          field_policies: nextRules.fieldPolicies,
-        })
-        .eq("workspace_id", workspaceId);
+        .upsert(
+          {
+            workspace_id: workspaceId,
+            require_verified_email: Boolean(nextRules.requireVerifiedEmail),
+            block_catch_all_emails: Boolean(nextRules.blockCatchAllEmails),
+            min_phone_score: Math.max(
+              0,
+              Math.min(100, Math.round(nextRules.minPhoneScore))
+            ),
+            min_confidence_score: Math.max(
+              0,
+              Math.min(100, Math.round(nextRules.minConfidenceScore))
+            ),
+            max_freshness_days: maxFreshnessDays,
+            aging_threshold_days: agingThresholdDays,
+            block_suppressed_domains: Boolean(nextRules.blockSuppressedDomains),
+            require_normalized_title: Boolean(nextRules.requireNormalizedTitle),
+            target_crm: nextRules.targetCrm,
+            field_policies: nextRules.fieldPolicies,
+          },
+          { onConflict: "workspace_id" }
+        );
+      if (rulesErr) throw rulesErr;
     }
     await insertAuditLogsInSupabase(workspaceId, [auditEntry]);
   } else {
@@ -1299,19 +1328,24 @@ export async function addSuppressionEntry(input: {
   if (!existing) {
     suppressionEntries.unshift(entry);
     if (isSupabaseConfigured() && workspaceId) {
-      const client = getSupabaseServerClient();
-      await client?.from("suppression_entries").upsert(
-        {
-          id: entry.id,
-          workspace_id: workspaceId,
-          match_type: entry.matchType,
-          match_value: entry.matchValue,
-          reason: entry.reason,
-          source: entry.source,
-          created_at: entry.createdAt,
-        },
-        { onConflict: "workspace_id,match_type,match_value" }
-      );
+      const client = await getSupabaseServerClient();
+      if (client) {
+        const { error: supErr } = await client
+          .from("suppression_entries")
+          .upsert(
+            {
+              id: entry.id,
+              workspace_id: workspaceId,
+              match_type: entry.matchType,
+              match_value: entry.matchValue,
+              reason: entry.reason,
+              source: entry.source,
+              created_at: entry.createdAt,
+            },
+            { onConflict: "workspace_id,match_type,match_value" }
+          );
+        if (supErr) throw supErr;
+      }
     }
   }
 
@@ -1361,16 +1395,17 @@ export async function addSuppressionEntry(input: {
 
 export async function deleteSuppressionEntry(id: string) {
   if (isSupabaseConfigured()) {
-    const client = getSupabaseServerClient();
+    const client = await getSupabaseServerClient();
     const workspaceId = await resolveSupabaseWorkspaceId();
     if (client) {
-      const { error } = await client
+      const { data, error } = await client
         .from("suppression_entries")
         .delete()
         .eq("id", id)
-        .eq("workspace_id", workspaceId);
+        .eq("workspace_id", workspaceId)
+        .select("id");
       if (error) throw error;
-      return { deleted: true };
+      return { deleted: (data?.length ?? 0) > 0 };
     }
   }
 

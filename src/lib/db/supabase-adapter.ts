@@ -146,21 +146,23 @@ function mapLeadRow(
 }
 
 export async function resolveSupabaseWorkspaceId(): Promise<string> {
-  const client = getSupabaseServerClient();
+  const client = await getSupabaseServerClient();
   if (!client) return DEFAULT_WORKSPACE_ID;
 
-  const { data } = await client
+  const { data, error } = await client
     .from("workspaces")
     .select("id")
     .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
 
+  if (error) throw error;
+
   return (data?.id as string | undefined) ?? DEFAULT_WORKSPACE_ID;
 }
 
 export async function fetchAllFromSupabase() {
-  const client = getSupabaseServerClient();
+  const client = await getSupabaseServerClient();
   if (!client) throw new Error("Supabase client is not configured");
 
   const workspaceId = await resolveSupabaseWorkspaceId();
@@ -204,7 +206,9 @@ export async function fetchAllFromSupabase() {
         .limit(200),
     ]);
 
-  if (leadsRes.error) throw leadsRes.error;
+  for (const res of [leadsRes, provRes, attRes, rulesRes, supRes, fbRes, audRes]) {
+    if (res.error) throw res.error;
+  }
 
   const provByLead = new Map<string, FieldProvenanceRow[]>();
   for (const p of (provRes.data ?? []) as FieldProvenanceRow[]) {
@@ -300,53 +304,84 @@ function normalizeFieldPolicies(
   return result;
 }
 
+function clampScore(value: number | undefined | null): number {
+  const n = Number(value ?? 0);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
 export async function upsertLeadInSupabase(
   workspaceId: string,
   lead: StagedLead
 ): Promise<void> {
-  const client = getSupabaseServerClient();
+  const client = await getSupabaseServerClient();
   if (!client) return;
+
+  const cleanEmail = lead.email?.trim() || null;
+  const cleanDomain = lead.companyDomain?.trim().toLowerCase() || null;
+  const cleanFullName = lead.fullName?.trim() || cleanEmail || "Unknown Lead";
 
   const { error: leadErr } = await client.from("staged_leads").upsert({
     id: lead.id,
     workspace_id: workspaceId,
-    first_name: lead.firstName,
-    last_name: lead.lastName,
-    full_name: lead.fullName,
-    email: lead.email,
+    first_name: lead.firstName ?? "",
+    last_name: lead.lastName ?? "",
+    full_name: cleanFullName,
+    email: cleanEmail,
     email_status: lead.emailStatus,
-    phone: lead.phone,
-    phone_score: lead.phoneScore,
-    job_title: lead.jobTitle,
+    phone: lead.phone?.trim() || null,
+    phone_score: clampScore(lead.phoneScore),
+    job_title: lead.jobTitle ?? "",
     normalized_title: lead.normalizedTitle ?? "",
     seniority: lead.seniority,
     department: lead.department,
-    company_name: lead.companyName,
-    company_domain: lead.companyDomain,
-    linkedin_url: lead.linkedinUrl,
-    confidence_score: lead.confidenceScore,
+    company_name: lead.companyName ?? "",
+    company_domain: cleanDomain,
+    linkedin_url: lead.linkedinUrl?.trim() || null,
+    confidence_score: clampScore(lead.confidenceScore),
     status: lead.status,
     freshness_state: lead.freshnessState,
     last_verified_at: lead.lastVerifiedAt,
-    gate_results: lead.gateResults,
-    signal_reason: lead.signalReason ?? null,
+    gate_results: Array.isArray(lead.gateResults) ? lead.gateResults : [],
+    signal_reason: lead.signalReason?.trim() || null,
     crm_target: lead.crmTarget ?? null,
     promoted_at: lead.promotedAt ?? null,
   });
 
   if (leadErr) throw leadErr;
 
-  const provRecords = Object.values(lead.fieldProvenance).map((prov) => ({
-    workspace_id: workspaceId,
-    lead_id: lead.id,
-    field_name: CAMEL_TO_SNAKE_FIELD[prov.field] ?? prov.field,
-    field_value: prov.value,
-    source: prov.source,
-    confidence: prov.confidence,
-    verified_at: prov.verifiedAt,
-    locked_by_human: prov.lockedByHuman,
-    locked_by: prov.lockedBy ?? null,
-  }));
+  const provByFieldName = new Map<
+    string,
+    {
+      workspace_id: string;
+      lead_id: string;
+      field_name: string;
+      field_value: string | null;
+      source: string;
+      confidence: number;
+      verified_at: string;
+      locked_by_human: boolean;
+      locked_by: string | null;
+    }
+  >();
+
+  for (const prov of Object.values(lead.fieldProvenance)) {
+    const fieldName = (CAMEL_TO_SNAKE_FIELD[prov.field] ?? prov.field).trim();
+    if (!fieldName) continue;
+    provByFieldName.set(fieldName, {
+      workspace_id: workspaceId,
+      lead_id: lead.id,
+      field_name: fieldName,
+      field_value: prov.value ?? null,
+      source: prov.source?.trim() || "unknown",
+      confidence: clampScore(prov.confidence),
+      verified_at: prov.verifiedAt,
+      locked_by_human: Boolean(prov.lockedByHuman),
+      locked_by: prov.lockedBy?.trim() || null,
+    });
+  }
+
+  const provRecords = Array.from(provByFieldName.values());
 
   if (provRecords.length > 0) {
     const { error: provErr } = await client
@@ -360,7 +395,7 @@ export async function insertAuditLogsInSupabase(
   workspaceId: string,
   entries: AuditLogEntry[]
 ): Promise<void> {
-  const client = getSupabaseServerClient();
+  const client = await getSupabaseServerClient();
   if (!client || entries.length === 0) return;
 
   const { error } = await client.from("audit_logs").insert(
@@ -368,11 +403,14 @@ export async function insertAuditLogsInSupabase(
       id: entry.id,
       workspace_id: workspaceId,
       lead_id: entry.leadId ?? null,
-      lead_email: entry.leadEmail ?? null,
+      lead_email: entry.leadEmail?.trim() || null,
       action: entry.action,
-      actor: entry.actor,
-      summary: entry.summary,
-      diff: entry.diff ?? null,
+      actor: entry.actor?.trim() || "system",
+      summary: entry.summary?.trim() || entry.action,
+      diff:
+        entry.diff && typeof entry.diff === "object" && !Array.isArray(entry.diff)
+          ? entry.diff
+          : null,
       created_at: entry.createdAt,
     }))
   );
@@ -383,7 +421,7 @@ export async function insertAttemptsInSupabase(
   workspaceId: string,
   attempts: EnrichmentAttempt[]
 ): Promise<void> {
-  const client = getSupabaseServerClient();
+  const client = await getSupabaseServerClient();
   if (!client || attempts.length === 0) return;
 
   const { error } = await client.from("enrichment_attempts").insert(
@@ -391,11 +429,11 @@ export async function insertAttemptsInSupabase(
       id: a.id,
       workspace_id: workspaceId,
       lead_id: a.leadId,
-      provider: a.provider,
-      field_target: a.fieldTarget,
+      provider: a.provider?.trim() || "unknown",
+      field_target: a.fieldTarget?.trim() || "unknown",
       outcome: a.outcome,
-      credits_cost: a.creditsCost,
-      note: a.note,
+      credits_cost: Math.max(0, Number(a.creditsCost ?? 0)),
+      note: a.note ?? "",
       attempted_at: a.attemptedAt,
     }))
   );
