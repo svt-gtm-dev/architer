@@ -1,28 +1,24 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyFieldUpdates } from "@/lib/governance/diff-engine";
+import { ArchiterEngine } from "../src/engine/architer-engine.js";
+import { applyFieldUpdates } from "../src/governance/diff-engine.js";
 import {
   buildCrmPayload,
   computeFreshness,
   evaluatePromotionGates,
-} from "@/lib/governance/gate-engine";
+} from "../src/governance/gate-engine.js";
 import {
   normalizeDomain,
   normalizeEmail,
   normalizeName,
   normalizeTitle,
-} from "@/lib/governance/normalize";
-import {
-  ingestLeads,
-  promoteLead,
-  resetDemoStore,
-  submitSdrFeedback,
-} from "@/lib/db/repository";
-import { DEFAULT_GOVERNANCE_RULES } from "@/lib/db/seed-data";
+} from "../src/governance/normalize.js";
+import { MemoryStore } from "../src/store/file-store.js";
+import { DEFAULT_GOVERNANCE_RULES } from "../src/store/seed-data.js";
 import type {
   GovernanceRuleConfig,
   StagedLead,
   SuppressionEntry,
-} from "@/types/architer";
+} from "../src/types/architer.js";
 
 function makeLead(overrides: Partial<StagedLead> = {}): StagedLead {
   const now = new Date().toISOString();
@@ -365,13 +361,16 @@ describe("Promotion Gate & Freshness Engine", () => {
   });
 });
 
-describe("Repository End-to-End Ingestion, Dedupe, Locks, & SDR Feedback", () => {
+describe("ArchiterEngine End-to-End Ingestion, Dedupe, Locks, & SDR Feedback", () => {
+  let engine: ArchiterEngine;
+
   beforeEach(() => {
-    resetDemoStore();
+    engine = new ArchiterEngine({ store: new MemoryStore() });
+    engine.init({ seed: true, force: true });
   });
 
-  it("normalizes and promotes a clean incoming webhook lead to crm_ready, then dedupes no-op", async () => {
-    const first = await ingestLeads({
+  it("normalizes and promotes a clean incoming webhook lead to crm_ready, then dedupes no-op", () => {
+    const first = engine.ingest({
       firstName: "SAMANTHA",
       lastName: "REYES",
       email: "  SAMANTHA.REYES@DatadogHQ.COM ",
@@ -391,7 +390,7 @@ describe("Repository End-to-End Ingestion, Dedupe, Locks, & SDR Feedback", () =>
     expect(first.results[0].lead.seniority).toBe("vp");
     expect(first.results[0].lead.status).toBe("crm_ready");
 
-    const second = await ingestLeads({
+    const second = engine.ingest({
       email: "samantha.reyes@datadoghq.com",
       companyDomain: "datadoghq.com",
       source: "clay_waterfall",
@@ -400,8 +399,8 @@ describe("Repository End-to-End Ingestion, Dedupe, Locks, & SDR Feedback", () =>
     expect(second.results[0].action).toBe("deduped_noop");
   });
 
-  it("blocks overwrite attack on seeded human-locked lead phone and logs overwrite_blocked", async () => {
-    const attack = await ingestLeads({
+  it("blocks overwrite attack on seeded human-locked lead phone and logs overwrite_blocked", () => {
+    const attack = engine.ingest({
       email: "elena.rostova@lattice.com",
       phone: "+1-800-555-9999",
       phoneScore: 45,
@@ -417,8 +416,8 @@ describe("Repository End-to-End Ingestion, Dedupe, Locks, & SDR Feedback", () =>
     ).toBe(true);
   });
 
-  it("suppresses incoming leads matching acme-customer.io and rejects promotion with 422", async () => {
-    const res = await ingestLeads({
+  it("suppresses incoming leads matching acme-customer.io and rejects promotion with 422", () => {
+    const res = engine.ingest({
       firstName: "Taylor",
       lastName: "Swift",
       email: "taylor@acme-customer.io",
@@ -435,15 +434,15 @@ describe("Repository End-to-End Ingestion, Dedupe, Locks, & SDR Feedback", () =>
     expect(res.results[0].action).toBe("suppressed");
     expect(res.results[0].lead.status).toBe("suppressed");
 
-    const promo = await promoteLead(res.results[0].lead.id);
+    const promo = engine.promoteLead(res.results[0].lead.id);
     expect(promo.ok).toBe(false);
     if (!promo.ok) {
-      expect(promo.statusCode).toBe(422);
+      expect(promo.status).toBe(422);
     }
   });
 
-  it("handles SDR feedback transitions (existing_customer -> suppression & dead_number -> quarantine)", async () => {
-    const fb = await submitSdrFeedback(
+  it("handles SDR feedback transitions (dead_number -> quarantine)", () => {
+    const fb = engine.submitSdrFeedback(
       "44444444-4444-4444-8444-444444444402",
       {
         flagType: "dead_number",

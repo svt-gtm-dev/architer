@@ -1,136 +1,135 @@
-# Architer v2
+# Architer
 
-**Plataforma de Data Governance AI-Native previa al CRM para GTM Engineers, RevOps y SDRs.**
+**Open-source, local-first AI-native lead staging, data governance, and CRM contract CLI/SDK for AI agents.**
 
-Architer actúa como capa de *staging*, normalización y control de calidad antes de **HubSpot**, **Salesforce**, **Pipedrive**, **Attio** y **Zoho CRM**. Evita la proliferación de propiedades basura en el CRM, protege los datos verificados por humanos (`lockedByHuman`), bloquea clientes/competidores/bounces en un firewall de supresión y separa el **esquema canónico del CRM** de la **inteligencia IA de prospección** (investigación, icebreakers y señales de compra), que se adjunta como Nota nativa oficial del CRM destino.
+[![License: MIT](https://img.shields.io/badge/License-MIT-indigo.svg)](./LICENSE)
+[![CI](https://github.com/svt-gtm-dev/architer/actions/workflows/ci.yml/badge.svg)](https://github.com/svt-gtm-dev/architer/actions/workflows/ci.yml)
 
----
-
-## Capacidades principales
-
-1. **Normalización, deduplicación canónica y linaje por campo**
-   - Normaliza `email_canonical`, `company_domain`, `normalized_title`, `seniority` y `department`.
-   - Protege campos verificados manualmente (`lockedByHuman`) mediante políticas por campo (`protect_human_verified`, `never_overwrite_blank`, `highest_confidence`, `source_priority`) y registra bloqueos en el ledger inmutable `audit_logs`.
-2. **Memoria negativa y frescura temporal**
-   - `enrichment_attempts` evita gastar créditos repetidos ante consultas `not_found` recientes (`skipped_cached`).
-   - Evalúa `last_verified_at` frente a umbrales configurables (`fresh`, `aging`, `stale`).
-3. **Gates de promoción y firewall de supresión**
-   - Evalúa reglas deterministas (`require_verified_email`, `block_catch_all_emails`, `min_phone_score`, `min_confidence_score`, `require_normalized_title`, `max_freshness_days`, `block_suppressed_domains`) antes de habilitar `crm_ready`.
-   - Bloquea `existing_customer`, `opt_out`, `competitor` y `hard_bounce` antes de cualquier sincronización o secuencia outbound.
-4. **Cero proliferación de propiedades CRM (Esquema estricto + Notas IA)**
-   - Solo los campos autorizados en `CrmSchemaContract` viajan como propiedades del Contact/Lead/Person.
-   - Todo el contexto IA (`AiProspectingContext`) se renderiza en una Nota oficial del CRM destino.
+Architer sits **upstream of your CRM** so AI coding and GTM agents (**Claude Code**, **OpenAI Codex**, **Antigravity**, **Cursor**) can ingest, normalize, deduplicate, govern, and parameterize B2B prospecting leads locally before touching production **HubSpot, Salesforce, Pipedrive, Attio, or Zoho CRM**.
 
 ---
 
-## 14 Conectores de Prospección
+## Why Architer?
 
-Architer normaliza webhooks y payloads de **14 plataformas** sin perder señales de compra, icebreakers, stack tecnológico ni investigación IA (almacenados en `staged_leads.ai_context` + `source_platform`):
+Modern GTM pipelines break when prospecting tools and AI agents write directly to a CRM:
+- **CRM bloat & per-contact pricing waste:** Unverified, catch-all, or stale leads pollute CRM tiers.
+- **Clobbered human intelligence:** Automated waterfalls overwrite direct dials verified by SDRs.
+- **Lost AI prospecting context:** Icebreakers, buying signals, and deep research from Clay, Enigma, Lemlist, or Common Room are dropped during basic CSV/webhook syncs.
+- **Customer & opt-out collisions:** AI outbound agents accidentally email active customers or unsubscribed contacts.
 
-| Categoría | Conectores soportados (`platform` ID) | Contexto IA preservado |
-| --- | --- | --- |
-| **Enriquecimiento & Agentes IA** (`enrichment_ai`) | **Clay** (`clay`), **Enigma** (`enigma`), **Cargo** (`cargo`), **Persana AI** (`persana`) | `aiResearchSummary`, `aiIcebreaker`, `enigmaSignals` (KYB, volumen transaccional, crecimiento YoY), `buyingSignals`, `painPoints`, `techStack`, `recommendedAngle` |
-| **Bases de datos B2B** (`b2b_database`) | **Apollo.io** (`apollo`), **Lusha** (`lusha`) | `techStack`, `painPoints`, `intentScore`, `buyingSignals`, teléfonos directos verificados |
-| **Outbound IA y Multicanal** (`outbound_ai`) | **Lemlist** (`lemlist`), **Instantly** (`instantly`), **Smartlead** (`smartlead`), **Amplemarket** (`amplemarket`), **HeyReach** (`heyreach`) | `aiIcebreaker`, `aiResearchSummary`, `recommendedAngle`, `painPoints`, `buyingSignals`, contexto de campaña |
-| **Señales de compra** (`buying_signals`) | **Common Room** (`common_room`), **Trigify** (`trigify`), **RB2B** (`rb2b`) | `buyingSignals`, `intentScore`, `aiResearchSummary`, `aiIcebreaker`, interacciones sociales y visitas web |
-
-Cualquier clave adicional no mapeada se conserva en `aiContext.rawExtraFields` para incluirse opcionalmente en la Nota IA del CRM.
+Architer gives AI agents a **deterministic, auditable local vault (`.architer/vault.json`)** and TypeScript SDK with strict governance guardrails.
 
 ---
 
-## Parametrización de Esquema CRM + Notas IA oficiales
+## Key Capabilities
 
-Cada promoción genera un `CrmSyncBundle` validado contra `GovernanceRuleConfig.crmSchemaContract` (`fieldMappings` + `noteConfig`) con las peticiones HTTP ordenadas (`requests[]`) para el CRM activo:
+1. **AI-Native Local CLI & Programmatic SDK (`--json`, `--dry-run`)**
+   - Zero server or external DB required by default; state is stored atomically in `.architer/vault.json`.
+   - Built-in safety tiers (`readOnly`, `dryRunPreview`, `mutatingGated`) exposed via `architer manifest --json`.
+   - Ready-to-use agent manuals: [`CLAUDE.md`](./CLAUDE.md), [`AGENTS.md`](./AGENTS.md), [`agents/antigravity-skill/SKILL.md`](./agents/antigravity-skill/SKILL.md), and [`agents/cursor-rule.mdc`](./agents/cursor-rule.mdc).
 
-| CRM | Objeto destino | API oficial de Nota IA | Formato | Mecanismo de vinculación |
-| --- | --- | --- | --- | --- |
-| **HubSpot** | `POST /crm/v3/objects/contacts` | `POST /crm/v3/objects/notes` | `html` | Asociación inline `HUBSPOT_DEFINED` con `associationTypeId: 202` |
-| **Salesforce** | `POST /services/data/v60.0/sobjects/Lead` | `ContentNote` + `ContentDocumentLink` | `html` (UTF-8 Base64) | `ContentDocumentLink` (`ContentDocumentId` → `LinkedEntityId`, `ShareType: "V"`) |
-| **Pipedrive** | `POST /v1/persons` | `POST /v1/notes` | `html` | Campo `person_id` en el payload de la nota |
-| **Attio** | `POST /v2/objects/people/records` | `POST /v2/notes` | `markdown` | `parent_object: "people"` y `parent_record_id` |
-| **Zoho CRM** | `POST /crm/v6/Leads/upsert` | `POST /crm/v6/Leads/{id}/Notes` | `text` | Ruta `/crm/v6/Leads/{id}/Notes` sobre el Lead creado |
+2. **14 Prospecting Platform Adapters**
+   - **Enrichment & AI Research:** Clay (Claygent), Enigma, Cargo, Persana AI
+   - **B2B Contact Databases:** Apollo.io, Lusha
+   - **AI Outbound Sequencers:** Lemlist, Instantly, Smartlead, Amplemarket, HeyReach
+   - **Buying & Intent Signals:** Common Room, Trigify, RB2B
+   - Automatically normalizes domains, emails, names, and job titles (`seniority` + `department`) while preserving AI summaries, icebreakers, buying signals, tech stack, and extra vendor fields inside `aiContext`.
 
-Consulta la especificación completa de payloads, headers y contratos en [docs/crm-notes-api.md](docs/crm-notes-api.md).
+3. **Overwrite Protection, Negative Memory & Suppression Firewall**
+   - **Blank-overwrite guard:** Never replaces populated fields with `null` or `""`.
+   - **Human-verified locks:** `lockedByHuman: true` blocks third-party waterfall overwrites and logs rejected attempts.
+   - **Suppression Firewall:** Immediately blocks domains/emails matching `existing_customer`, `opt_out`, `competitor`, or `hard_bounce`.
+   - **Time-decay freshness & SDR feedback loop:** Tracks verification age (`fresh`, `aging`, `stale`) and routes SDR flags (`dead_number`, `left_company`, `existing_customer`) back into staging.
+
+4. **CRM Schema Contracts & Official Multi-Step Note Payloads (5 CRMs)**
+   - Validates required CRM fields and picklists before promotion (`crm_schema_contract` gate).
+   - Compiles both the **Contact/Lead payload** and the **official CRM Note API payload** carrying AI research, signals, icebreakers, and field provenance:
+     - **HubSpot:** Contact + Note (`POST /crm/v3/objects/notes`, `associationTypeId: 202`)
+     - **Salesforce:** Lead + Base64 `ContentNote` + `ContentDocumentLink`
+     - **Pipedrive:** Person + Note (`POST /v1/notes`, `pinned_to_person_flag: 1`)
+     - **Attio:** Person + Markdown Note (`POST /v2/notes`)
+     - **Zoho CRM:** Lead + Note (`POST /crm/v6/Leads/{id}/Notes`)
 
 ---
 
-## CLI AI-Native (`bin/architer.mjs`)
-
-Architer incluye un CLI nativo (`bin/architer.mjs`, ejecutable vía `npx architer` o `node ./bin/architer.mjs`) compatible con **Claude Code**, **OpenAI Codex** y **Antigravity**. Soporta `--json` para salidas deterministas legibles por agentes y `--url <url>` para apuntar a entornos locales o desplegados.
+## Quickstart (CLI)
 
 ```bash
-# Configurar instrucciones nativas para tu agente IA
-node ./bin/architer.mjs agent-setup --target claude-code   # Genera reglas para CLAUDE.md
-node ./bin/architer.mjs agent-setup --target codex         # Genera reglas para AGENTS.md
-node ./bin/architer.mjs agent-setup --target antigravity   # Genera skill SKILL.md
-
-# Inspección del workspace, conectores y contrato CRM
-node ./bin/architer.mjs status --json
-node ./bin/architer.mjs sources --json
-node ./bin/architer.mjs schema show --json
-node ./bin/architer.mjs schema set --crm salesforce --json
-
-# Operación sobre leads, ingesta dry-run, gates y promoción CRM
-node ./bin/architer.mjs leads list --status crm_ready --json
-node ./bin/architer.mjs leads get <leadId> --crm hubspot --json
-node ./bin/architer.mjs ingest --source clay --file ./payload.json --dry-run --json
-node ./bin/architer.mjs gates eval --json
-node ./bin/architer.mjs promote <leadId> --crm hubspot --dry-run --json
-```
-
-Variables de entorno del CLI:
-- `ARCHITER_API_URL`: URL base de la instancia (por defecto `http://localhost:3000`).
-- `ARCHITER_API_KEY` (o `ARCHITER_INGEST_API_KEY`): clave opcional enviada en el header `x-architer-key`.
-- `VERCEL_BYPASS_TOKEN`: token opcional para `x-vercel-protection-bypass`.
-
-Consulta la guía completa de comandos y flujos para agentes en [docs/cli-and-agents.md](docs/cli-and-agents.md).
-
----
-
-## Estructura UI minimalista en español
-
-La interfaz web en Next.js se organiza en cuatro vistas principales:
-
-- `/` — **Resumen**: KPIs del pipeline de gobernanza, embudo por estado y modo de almacenamiento (`supabase` o `demo`).
-- `/leads` — **Leads**: tabla de staging y cuarentena con cajón de detalle, linaje por campo (`lockedByHuman`), `aiContext`, vista previa de `CrmSyncBundle` y promoción CRM.
-- `/conectores` — **Conectores y CLI**: catálogo interactivo de los 14 conectores de prospección, simulador de ingesta (`dry-run` / live) y generador de configuración para Claude Code, Codex y Antigravity.
-- `/gobernanza` — **Gobernanza y CRM**: parametrización del `CrmSchemaContract` (mapeo de campos, valores permitidos y opciones de Notas IA), reglas de gates, matriz de sobrescritura y firewall de supresión.
-
----
-
-## Desarrollo local y Supabase
-
-Architer funciona de inmediato en **modo demo** con datos en memoria o conectado a **Supabase Postgres** con RLS habilitado.
-
-```bash
-# 1. Instalar dependencias
+git clone https://github.com/svt-gtm-dev/architer.git
+cd architer
 npm install
-
-# 2. Ejecutar suite de pruebas (Vitest)
-npm test
-
-# 3. Verificación de tipos, lint y build de producción
-npx tsc --noEmit
-npm run lint
 npm run build
 
-# 4. Iniciar servidor de desarrollo (http://localhost:3000)
-npm run dev
+# 1. Initialize local vault with realistic B2B sample leads
+node ./bin/architer.mjs init --seed --json
+
+# 2. Inspect agent manifest & active CRM schema contract
+node ./bin/architer.mjs manifest --json
+node ./bin/architer.mjs schema show --json
+
+# 3. Dry-run ingest from Clay, Enigma, Lemlist, or CSV
+node ./bin/architer.mjs ingest --source clay --file examples/clay-lead.json --dry-run --json
+node ./bin/architer.mjs ingest --source enigma --file examples/enigma-lead.json --json
+
+# 4. List CRM-ready leads & compile a Salesforce Contact + ContentNote bundle
+node ./bin/architer.mjs leads list --status crm_ready --json
+node ./bin/architer.mjs promote 44444444-4444-4444-8444-444444444401 --crm salesforce --dry-run --json
 ```
-
-### Configuración con Supabase
-
-1. Copia `.env.example` a `.env.local` y completa tus credenciales (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ARCHITER_INGEST_API_KEY`).
-2. Ejecuta las migraciones y el seed idempotente en tu proyecto Supabase:
-   - `supabase/migrations/0001_architer_schema.sql`
-   - `supabase/migrations/0002_ai_governance_crm_schema.sql`
-   - `supabase/seed.sql`
 
 ---
 
-## Documentación adicional
+## Programmatic TypeScript SDK
 
-- [docs/crm-notes-api.md](docs/crm-notes-api.md) — Especificación oficial de APIs CRM, Notas IA y catálogo de conectores.
-- [docs/cli-and-agents.md](docs/cli-and-agents.md) — Integración del CLI con Claude Code, OpenAI Codex y Antigravity.
-- [docs/architecture.md](docs/architecture.md) — Arquitectura técnica del motor de gobernanza.
-- [docs/linkedin-validation.md](docs/linkedin-validation.md) — Validación de problemas reales con GTM Engineers, RevOps y SDRs.
+```ts
+import { ArchiterEngine } from "architer";
+
+const architer = new ArchiterEngine({ vaultPath: ".architer/vault.json" });
+architer.init({ seed: true });
+
+const ingestResult = architer.ingest(
+  {
+    platform: "clay",
+    work_email: "valeria.ortiz@finanzasflow.io",
+    email_status: "verified",
+    first_name: "Valeria",
+    last_name: "Ortiz",
+    phone: "+1-415-891-3044",
+    phone_score: 91,
+    job_title: "VP of Revenue Operations",
+    company_name: "FinanzasFlow",
+    company_domain: "https://www.finanzasflow.io",
+    claygent_summary: "Hiring 3 GTM Operations roles post-Series B.",
+    icebreaker: "Saw the 3 GTM Ops openings at FinanzasFlow...",
+  },
+  { dryRun: false }
+);
+
+const leadId = ingestResult.results[0].lead.id;
+const promotion = architer.promoteLead(leadId, {
+  targetCrm: "hubspot",
+  dryRun: true,
+});
+// promotion.crmBundle.requests -> [Contact POST, Note POST with associationTypeId: 202]
+```
+
+---
+
+## Documentation & Reference Schemas
+
+- [docs/architecture.md](./docs/architecture.md) — Engine pipeline & local-first vault architecture
+- [docs/cli-and-agents.md](./docs/cli-and-agents.md) — Complete CLI reference for Claude Code, Codex, Antigravity & Cursor
+- [docs/crm-notes-api.md](./docs/crm-notes-api.md) — Official API specs for HubSpot, Salesforce, Pipedrive, Attio & Zoho notes
+- [docs/linkedin-validation.md](./docs/linkedin-validation.md) — Market validation findings from GTM Engineers & SDRs
+- [schema/postgres/](./schema/postgres/) — Optional Postgres + Row-Level Security reference SQL migrations
+
+---
+
+## Verification & License
+
+```bash
+npm run typecheck
+npm run build
+npm test
+```
+
+Licensed under the [MIT License](./LICENSE).

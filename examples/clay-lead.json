@@ -1,0 +1,19 @@
+{
+  "platform": "clay",
+  "work_email": "valeria.ortiz@finanzasflow.io",
+  "email_status": "verified",
+  "first_name": "valeria",
+  "last_name": "ORTIZ",
+  "phone": "+1-415-891-3044",
+  "phone_score": 91,
+  "job_title": "VP of Revenue Operations",
+  "company_name": "FinanzasFlow",
+  "company_domain": "https://www.finanzasflow.io/pricing?utm_source=clay",
+  "linkedin_url": "https://linkedin.com/in/valeria-ortiz-revops",
+  "claygent_summary": "FinanzasFlow abrió 3 vacantes de GTM Operations tras levantar Serie B y está migrando su pipeline de enriquecimiento hacia HubSpot Enterprise.",
+  "icebreaker": "Valeria, vi que están sumando 3 posiciones de GTM Operations en FinanzasFlow; justo ahí suele complicarse proteger los teléfonos directos en HubSpot.",
+  "trigger_event": "Contratación activa de GTM Ops + migración a HubSpot Enterprise",
+  "company_tech_stack": ["HubSpot", "Clay", "Snowflake", "Gong"],
+  "recommended_angle": "Staging previo con bloqueo de campos verificados por SDRs y notas IA en HubSpot.",
+  "clay_table_id": "tbl_revops_q4_tier1"
+}

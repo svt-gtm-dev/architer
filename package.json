@@ -1,36 +1,59 @@
 {
   "name": "architer",
-  "version": "0.1.0",
-  "private": true,
+  "version": "1.0.0",
+  "description": "Open-source, local-first AI-native lead staging, data governance, and CRM contract CLI/SDK for Claude Code, Codex, and Antigravity.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/svt-gtm-dev/architer.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "gtm-engineering",
+    "data-governance",
+    "lead-staging",
+    "crm",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "cli",
+    "typescript"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "bin": {
     "architer": "./bin/architer.mjs"
   },
+  "files": [
+    "dist",
+    "bin",
+    "schema",
+    "agents",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint .",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "cli": "node ./bin/architer.mjs"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.6.1",
-    "@supabase/supabase-js": "^2.49.4",
-    "@tailwindcss/postcss": "^4.1.4",
-    "lucide-react": "^0.511.0",
-    "next": "^15.3.2",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
     "zod": "^3.24.4"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
-    "@vitejs/plugin-react": "^4.4.1",
-    "eslint": "^9.26.0",
-    "eslint-config-next": "^15.3.2",
-    "tailwindcss": "^4.1.4",
     "typescript": "^5.8.3",
     "vitest": "^3.1.3"
   }

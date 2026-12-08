@@ -1,0 +1,23 @@
+{
+  "platform": "enigma",
+  "email": "diego.salazar@comerciovivo.com",
+  "email_status": "verified",
+  "full_name": "Diego Salazar",
+  "phone": "+1-305-742-1180",
+  "phone_score": 86,
+  "title": "Director of Commercial Strategy",
+  "company_name": "ComercioVivo",
+  "domain": "comerciovivo.com",
+  "enigma_id": "eng_8841209",
+  "enigma_revenue_tier": "$10M-$50M",
+  "monthly_card_volume_usd": 3650000,
+  "yoy_revenue_growth_pct": 41,
+  "operating_locations": 12,
+  "kyb_verification_tier": "tier_1_verified",
+  "research_summary": "ComercioVivo creció 41% interanual en volumen de tarjetas y abrió 4 nuevas sucursales operativas en los últimos 6 meses.",
+  "intent_signals": [
+    "Crecimiento YoY del 41% en volumen transaccional",
+    "12 ubicaciones comerciales verificadas por KYB"
+  ],
+  "recommended_angle": "Adjuntar métricas financieras KYB de Enigma directamente en la nota de Salesforce."
+}

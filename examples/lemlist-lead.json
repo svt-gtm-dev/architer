@@ -1,0 +1,16 @@
+{
+  "platform": "lemlist",
+  "email": "rodrigo.vega@escalaops.com",
+  "email_status": "verified",
+  "firstName": "Rodrigo",
+  "lastName": "Vega",
+  "phone": "+1-415-609-8821",
+  "phone_score": 85,
+  "jobTitle": "Chief Revenue Officer",
+  "companyName": "EscalaOps",
+  "companyDomain": "escalaops.com",
+  "icebreaker": "Rodrigo, vimos tu charla sobre eficiencia de SDRs en EscalaOps; clave evitar que el outbound queme cuentas ya activas.",
+  "recommended_angle": "Sincronizar solo leads crm_ready hacia HubSpot y adjuntar contexto de campaña en nota HTML.",
+  "campaign_id": "cmp_lemlist_cro_q4",
+  "campaign_name": "CRO Multichannel Q4"
+}

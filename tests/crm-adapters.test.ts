@@ -1,29 +1,22 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ArchiterEngine } from "../src/engine/architer-engine.js";
 import {
   buildCrmSyncBundle,
   compileCrmNoteBody,
   DEFAULT_CRM_CONTRACTS,
   parameterizeLeadForCrm,
-} from "@/lib/governance/crm-builders";
-import { evaluatePromotionGates } from "@/lib/governance/gate-engine";
-import { parseIngestBody } from "@/lib/governance/schemas";
+} from "../src/governance/crm-builders.js";
+import { evaluatePromotionGates } from "../src/governance/gate-engine.js";
+import { parseIngestBody } from "../src/governance/schemas.js";
 import {
   adaptVendorPayload,
   PROSPECTING_PLATFORMS,
-} from "@/lib/governance/source-adapters";
-import {
-  getCrmSchema,
-  getLeadDetail,
-  ingestLeads,
-  listLeads,
-  promoteLead,
-  resetDemoStore,
-  updateCrmSchema,
-} from "@/lib/db/repository";
-import { DEFAULT_GOVERNANCE_RULES } from "@/lib/db/seed-data";
-import type { CrmSchemaContract, StagedLead } from "@/types/architer";
+} from "../src/governance/source-adapters.js";
+import { MemoryStore } from "../src/store/file-store.js";
+import { DEFAULT_GOVERNANCE_RULES } from "../src/store/seed-data.js";
+import type { CrmSchemaContract, StagedLead } from "../src/types/architer.js";
 
 function makeRichLead(overrides: Partial<StagedLead> = {}): StagedLead {
   const now = new Date().toISOString();
@@ -330,8 +323,11 @@ describe("CRM Sync Bundles & Official Notes API Contracts", () => {
 });
 
 describe("CRM Schema Contract Gate, Dry-Run Ingest, & AI-Native CLI", () => {
+  let engine: ArchiterEngine;
+
   beforeEach(() => {
-    resetDemoStore();
+    engine = new ArchiterEngine({ store: new MemoryStore() });
+    engine.init({ seed: true, force: true });
   });
 
   it("blocks promotion when required mapped CRM field or picklist fails contract", () => {
@@ -353,7 +349,7 @@ describe("CRM Schema Contract Gate, Dry-Run Ingest, & AI-Native CLI", () => {
 
     const badLead = makeRichLead({
       companyName: "",
-      seniority: "vp", // not in ["Executive", "VP"]
+      seniority: "vp",
     });
 
     const paramRes = parameterizeLeadForCrm(badLead, strictContract);
@@ -377,8 +373,8 @@ describe("CRM Schema Contract Gate, Dry-Run Ingest, & AI-Native CLI", () => {
     expect(contractGate?.severity).toBe("blocker");
   });
 
-  it("supports dryRun ingest without mutating repository state", async () => {
-    const before = await listLeads();
+  it("supports dryRun ingest without mutating vault state", () => {
+    const before = engine.listLeads();
     const parsed = parseIngestBody(
       {
         work_email: "nuevo.lead@empresa-demo.io",
@@ -398,17 +394,17 @@ describe("CRM Schema Contract Gate, Dry-Run Ingest, & AI-Native CLI", () => {
     expect(parsed.success).toBe(true);
     if (!parsed.success) return;
 
-    const dryRes = await ingestLeads(parsed.data, { dryRun: true, platformHint: "clay" });
+    const dryRes = engine.ingest(parsed.data, { dryRun: true, platform: "clay" });
     expect(dryRes.dryRun).toBe(true);
     expect(dryRes.summary.created).toBe(1);
     expect(dryRes.results[0].lead.sourcePlatform).toBe("clay");
 
-    const after = await listLeads();
+    const after = engine.listLeads();
     expect(after.total).toBe(before.total);
   });
 
-  it("updates CRM schema contract and includes crmBundle on detail & promote", async () => {
-    const initialSchema = await getCrmSchema();
+  it("updates CRM schema contract and includes crmBundle on detail & promote", () => {
+    const initialSchema = engine.getCrmSchema();
     expect(initialSchema.availableCrms).toEqual([
       "hubspot",
       "salesforce",
@@ -417,20 +413,19 @@ describe("CRM Schema Contract Gate, Dry-Run Ingest, & AI-Native CLI", () => {
       "zoho",
     ]);
 
-    const updated = await updateCrmSchema({ presetCrm: "pipedrive" }, "test-agent");
+    const updated = engine.updateCrmSchema({ presetCrm: "pipedrive" });
     expect(updated.contract.crm).toBe("pipedrive");
 
-    const detail = await getLeadDetail("44444444-4444-4444-8444-444444444401");
+    const detail = engine.getLeadDetail("44444444-4444-4444-8444-444444444401");
     expect(detail?.crmBundle.crm).toBe("pipedrive");
     expect(detail?.crmBundle.requests[0].endpoint).toBe(
       "https://api.pipedrive.com/v1/persons"
     );
 
-    const promo = await promoteLead(
-      "44444444-4444-4444-8444-444444444401",
-      "zoho",
-      "test-agent"
-    );
+    const promo = engine.promoteLead("44444444-4444-4444-8444-444444444401", {
+      targetCrm: "zoho",
+      actor: "test-agent",
+    });
     expect(promo.ok).toBe(true);
     if (promo.ok) {
       expect(promo.targetCrm).toBe("zoho");
@@ -441,7 +436,7 @@ describe("CRM Schema Contract Gate, Dry-Run Ingest, & AI-Native CLI", () => {
     }
   });
 
-  it("runs bin/architer.mjs agent-setup for claude-code, codex, and antigravity", () => {
+  it("runs bin/architer.mjs agent-setup for claude-code, codex, antigravity, and cursor", () => {
     const cliPath = path.resolve(process.cwd(), "bin/architer.mjs");
 
     const claudeOut = execFileSync(
@@ -449,17 +444,25 @@ describe("CRM Schema Contract Gate, Dry-Run Ingest, & AI-Native CLI", () => {
       [cliPath, "agent-setup", "--target", "claude-code", "--json"],
       { encoding: "utf8" }
     );
-    const claudeJson = JSON.parse(claudeOut) as { target: string; file: string; snippet: string };
+    const claudeJson = JSON.parse(claudeOut) as {
+      target: string;
+      file: string;
+      template: string;
+    };
     expect(claudeJson.target).toBe("claude-code");
     expect(claudeJson.file).toBe("CLAUDE.md");
-    expect(claudeJson.snippet).toContain("npx architer");
+    expect(claudeJson.template).toContain("architer");
 
     const codexOut = execFileSync(
       process.execPath,
       [cliPath, "agent-setup", "--target", "codex", "--json"],
       { encoding: "utf8" }
     );
-    const codexJson = JSON.parse(codexOut) as { target: string; file: string; snippet: string };
+    const codexJson = JSON.parse(codexOut) as {
+      target: string;
+      file: string;
+      template: string;
+    };
     expect(codexJson.target).toBe("codex");
     expect(codexJson.file).toBe("AGENTS.md");
 
@@ -468,8 +471,25 @@ describe("CRM Schema Contract Gate, Dry-Run Ingest, & AI-Native CLI", () => {
       [cliPath, "agent-setup", "--target", "antigravity", "--json"],
       { encoding: "utf8" }
     );
-    const agyJson = JSON.parse(agyOut) as { target: string; file: string; snippet: string };
+    const agyJson = JSON.parse(agyOut) as {
+      target: string;
+      file: string;
+      template: string;
+    };
     expect(agyJson.target).toBe("antigravity");
     expect(agyJson.file).toContain("SKILL.md");
+
+    const cursorOut = execFileSync(
+      process.execPath,
+      [cliPath, "agent-setup", "--target", "cursor", "--json"],
+      { encoding: "utf8" }
+    );
+    const cursorJson = JSON.parse(cursorOut) as {
+      target: string;
+      file: string;
+      template: string;
+    };
+    expect(cursorJson.target).toBe("cursor");
+    expect(cursorJson.file).toContain("cursor-rule.mdc");
   });
 });

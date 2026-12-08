@@ -1,0 +1,13 @@
+---
+description: Architer AI-native lead staging, data governance, and CRM schema contract guidelines
+globs:
+alwaysApply: false
+---
+
+# Architer AI-Agent Lead Governance Rules
+
+- Always use `npx architer ... --json` for deterministic output.
+- Inspect `architer manifest --json` and `architer schema show --json` before modifying leads.
+- Run `--dry-run` on `architer ingest` and `architer promote` before writing to `.architer/vault.json`.
+- Never overwrite `lockedByHuman: true` fields or promote `suppressed` / `quarantined` / `stale` leads.
+- Preserve AI research summaries, buying signals, and icebreakers so `architer promote` attaches them as official CRM Notes.
